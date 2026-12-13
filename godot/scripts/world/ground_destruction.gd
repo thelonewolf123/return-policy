@@ -16,7 +16,7 @@ extends Node3D
 const CHUNKS_PER_CRATER := 9
 const MAX_LIVE_CHUNKS := 70
 ## Cumulative damage can never sink ground more than this below the original.
-const MAX_DEPTH_BELOW := 12.0
+const MAX_DEPTH_BELOW := 16.0
 const MAX_RAISE := 2.5
 const MAX_SCORCH := 400
 const DAMAGED_AT := 0.6
@@ -37,6 +37,15 @@ var _chunk_mesh: BoxMesh
 var _rock_mat: StandardMaterial3D
 var _dark_overlay: StandardMaterial3D
 var _originals := {}
+## Untouched control (texture) and colour maps, so torn ground can be painted
+## as raw earth and rock and restored on a new game.
+var _orig_ctrl := {}
+var _orig_col := {}
+var _paint_dirty := false
+const TEX_DIRT := 1
+const TEX_ROCK := 2
+## Exposed earth tint (multiplies the dirt/rock albedo) for torn ground.
+const TORN_TINT := Color(0.74, 0.66, 0.58)
 var _terrain_dirty := false
 var _live_chunks := 0
 var _scorch_tex: ImageTexture
@@ -87,6 +96,8 @@ func _regions() -> Array:
 
 func _snapshot_originals() -> void:
 	_originals.clear()
+	_orig_ctrl.clear()
+	_orig_col.clear()
 	for loc in _regions():
 		var region := terrain.data.get_region(loc)
 		if region == null:
@@ -94,6 +105,12 @@ func _snapshot_originals() -> void:
 		var image := region.get_map(Terrain3DRegion.TYPE_HEIGHT)
 		if image != null and not image.is_empty():
 			_originals[Vector2i(loc)] = image.duplicate() as Image
+		var ctrl := region.get_map(Terrain3DRegion.TYPE_CONTROL)
+		if ctrl != null and not ctrl.is_empty():
+			_orig_ctrl[Vector2i(loc)] = ctrl.duplicate() as Image
+		var col := region.get_map(Terrain3DRegion.TYPE_COLOR)
+		if col != null and not col.is_empty():
+			_orig_col[Vector2i(loc)] = col.duplicate() as Image
 
 
 # --- terrain ----------------------------------------------------------------
@@ -144,8 +161,9 @@ func _record_crater(at: Vector3, radius: float, depth: float, kind: String) -> v
 
 func _profile(d: float, depth: float, kind: String) -> float:
 	if kind == "bowl":
-		var k := 1.0 - d * d
-		return depth * k * k
+		# A real pit: a flat floor out to half the radius, then steep walls
+		# that rise smoothly back to the untouched ground at the rim.
+		return depth * (1.0 - smoothstep(0.5, 1.0, d))
 	var dig := pow(1.0 - d, 1.45) * depth
 	var lip := smoothstep(0.72, 1.0, d) * (1.0 - smoothstep(0.92, 1.0, d)) * depth * 0.22
 	return dig - lip
@@ -173,6 +191,12 @@ func _carve(at: Vector3, radius: float, depth: float, kind: String) -> bool:
 		if image == null or image.is_empty():
 			continue
 		var orig: Image = _originals.get(loc)
+		var ctrl_img := region.get_map(Terrain3DRegion.TYPE_CONTROL)
+		var col_img := region.get_map(Terrain3DRegion.TYPE_COLOR)
+		var o_ctrl: Image = _orig_ctrl.get(Vector2i(loc))
+		var o_col: Image = _orig_col.get(Vector2i(loc))
+		var can_paint := ctrl_img != null and not ctrl_img.is_empty() and o_ctrl != null \
+			and col_img != null and not col_img.is_empty() and o_col != null
 		var center: Vector2i = vgrid - Vector2i(loc) * region_size
 		var touched := false
 		for dy in range(-reach, reach + 1):
@@ -191,12 +215,32 @@ func _carve(at: Vector3, radius: float, depth: float, kind: String) -> bool:
 				var h := clampf(cur - _profile(d, depth, kind), base - MAX_DEPTH_BELOW, base + MAX_RAISE)
 				image.set_pixel(px, py, Color(h, 0.0, 0.0, 1.0))
 				touched = true
+				if can_paint:
+					_paint_torn(ctrl_img, col_img, o_ctrl, o_col, px, py, base - h)
 		if touched:
 			region.edited = true
 			changed = true
 	if changed:
 		_terrain_dirty = true
 	return changed
+
+
+## Torn ground shows raw earth, turning to rock where it is cut deep.
+func _paint_torn(ctrl: Image, col: Image, o_ctrl: Image, o_col: Image, px: int, py: int, lowered: float) -> void:
+	if lowered < 0.25:
+		ctrl.set_pixel(px, py, o_ctrl.get_pixel(px, py))
+		col.set_pixel(px, py, o_col.get_pixel(px, py))
+		return
+	var rock := clampf((lowered - 1.5) / 5.0, 0.0, 1.0)
+	var bits: int = Terrain3DUtil.enc_base(TEX_DIRT) | Terrain3DUtil.enc_overlay(TEX_ROCK) \
+		| Terrain3DUtil.enc_blend(int(round(rock * 255.0)))
+	ctrl.set_pixel(px, py, Color(Terrain3DUtil.as_float(bits), 0.0, 0.0, 1.0))
+	var oc := o_col.get_pixel(px, py)
+	var w := clampf(lowered / 2.5, 0.0, 1.0)
+	var c := oc.lerp(TORN_TINT, w)
+	c.a = oc.a
+	col.set_pixel(px, py, c)
+	_paint_dirty = true
 
 
 ## Pushes edited height images to rendering, collision and grass once.
@@ -211,6 +255,10 @@ func _commit() -> void:
 	if edited.is_empty():
 		return
 	terrain.data.update_maps(Terrain3DRegion.TYPE_HEIGHT, false, false)
+	if _paint_dirty:
+		terrain.data.update_maps(Terrain3DRegion.TYPE_CONTROL, false, false)
+		terrain.data.update_maps(Terrain3DRegion.TYPE_COLOR, false, false)
+		_paint_dirty = false
 	for loc in edited:
 		terrain.data.get_region(loc).edited = false
 		# Dynamic collision only regenerates around its target, so force it.
@@ -218,6 +266,22 @@ func _commit() -> void:
 			terrain.collision.update(loc, true)
 	if world != null and world.has_method("refresh_terrain_visuals"):
 		world.call("refresh_terrain_visuals")
+	_settle_interactables()
+
+
+## Shrines and villagers ride the ground down when it caves in under them, so
+## nothing quest-critical is left hanging over a pit.
+func _settle_interactables() -> void:
+	if not is_inside_tree() or world == null or not world.has_method("height_at"):
+		return
+	for node in get_tree().get_nodes_in_group("interactable"):
+		var n := node as Node3D
+		if n == null or n is CharacterBody3D:
+			continue
+		var p := n.global_position
+		var g := float(world.call("height_at", p.x, p.z))
+		if is_finite(g) and absf(g - p.y) > 0.05:
+			n.global_position = Vector3(p.x, g, p.z)
 
 
 func _restore_terrain() -> void:
@@ -229,6 +293,11 @@ func _restore_terrain() -> void:
 			continue
 		var image := region.get_map(Terrain3DRegion.TYPE_HEIGHT)
 		image.copy_from(_originals[loc])
+		if _orig_ctrl.has(loc):
+			region.get_map(Terrain3DRegion.TYPE_CONTROL).copy_from(_orig_ctrl[loc])
+		if _orig_col.has(loc):
+			region.get_map(Terrain3DRegion.TYPE_COLOR).copy_from(_orig_col[loc])
+		_paint_dirty = true
 		region.edited = true
 	_terrain_dirty = false
 
@@ -590,6 +659,18 @@ func _ensure_tree_index() -> void:
 			var xf: Transform3D = xforms[ii]
 			_tree_index.append({"id": "g%d_i%d" % [gi, ii], "g": gi, "i": ii, "pos": xf.origin,
 				"s": xf.basis.get_scale().y, "group": g})
+	# Rocks and ground cover: absorbed by the Black Sun only (ids "d<g>_i<i>").
+	var debris: Variant = world.get("debris_groups") if "debris_groups" in world else null
+	if debris is Array:
+		for gi in (debris as Array).size():
+			var g: Variant = debris[gi]
+			if not (g is Dictionary):
+				continue
+			var xforms: Array = (g as Dictionary).get("xforms", [])
+			for ii in xforms.size():
+				var xf: Transform3D = xforms[ii]
+				_tree_index.append({"id": "d%d_i%d" % [gi, ii], "g": gi, "i": ii, "pos": xf.origin,
+					"s": xf.basis.get_scale().y, "group": g, "debris": true})
 
 
 func tree_count() -> int:
@@ -621,6 +702,8 @@ func damage_trees(at: Vector3, radius: float, power: float) -> int:
 		var to := Vector2(pos.x - at.x, pos.z - at.z)
 		var d := to.length()
 		if d > radius + 0.6:
+			continue
+		if entry.get("debris", false):
 			continue
 		var id := String(entry["id"])
 		if trees.has(id):
@@ -795,8 +878,12 @@ static func stats() -> Dictionary:
 		var st := String((rec as Dictionary).get("state", ""))
 		if st == "destroyed" or st == "absorbed":
 			props += 1
+	var trees := 0
+	for id in (w["trees"] as Dictionary).keys():
+		if String(id).begins_with("g"):
+			trees += 1
 	return {"craters": (w["craters"] as Array).size(), "props": props,
-		"trees": (w["trees"] as Dictionary).size(), "scorch": (w["scorch"] as Array).size()}
+		"trees": trees, "scorch": (w["scorch"] as Array).size()}
 
 
 # --- rubble ----------------------------------------------------------------------

@@ -132,12 +132,16 @@ func shockwave(pos: Vector3, radius: float, color: Color, duration: float = 0.5)
 		return
 	root.global_position = pos + Vector3.UP * 0.12
 	for i in 3:
-		var r := MeshKit.torus(radius * (0.62 + 0.18 * i), radius * (0.72 + 0.18 * i), color, Vector3.ZERO, 0.55, true)
-		r.scale = Vector3(0.2, 0.5, 0.2)
+		# Thin, see-through bands that race outward and fade, so the wave reads
+		# as heat and dust rather than a solid hoop lying on the ground.
+		var band := color.lerp(Color(1.0, 0.92, 0.8), 0.35 * float(i))
+		var r := MeshKit.torus(radius * (0.66 + 0.16 * i), radius * (0.72 + 0.16 * i), band, Vector3.ZERO, 0.38 - 0.08 * i, true)
+		r.scale = Vector3(0.2, 0.12, 0.2)
+		r.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		root.add_child(r)
 		var tw := r.create_tween()
 		tw.set_parallel(true)
-		tw.tween_property(r, "scale", Vector3.ONE, duration + i * 0.06).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_QUART)
+		tw.tween_property(r, "scale", Vector3(1.0, 0.18, 1.0), duration + i * 0.06).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_QUART)
 		tw.tween_property(r, "transparency", 1.0, duration + i * 0.06)
 	var dust_count := 8
 	for i in dust_count:
@@ -246,14 +250,51 @@ func telegraph(pos: Vector3, shape: String, size: float, duration: float,
 	elif shape == "arc":
 		mi = MeshKit.torus(size * 0.4, size, color, Vector3.ZERO, 0.34)
 	else:
-		mi = MeshKit.cyl(size, 0.06, color, Vector3.ZERO, 20)
-		mi.scale = Vector3(0.9, 1, 0.9)
+		return _circle_telegraph(root, size, duration, color)
 	root.add_child(mi)
 	root.set_meta("warn", mi)
 	var tw := mi.create_tween()
 	tw.tween_property(mi, "transparency", 0.0, duration * 0.35)
 	tw.tween_property(mi, "transparency", 0.85, duration * 0.2)
 	tw.tween_interval(maxf(duration * 0.45, 0.01))
+	tw.tween_callback(root.queue_free)
+	return root
+
+
+## Circle warning drawn like light on the ground, not a solid slab: a glowing
+## rim, a faint see-through fill and a second ring that closes in on the rim
+## as the strike lands.
+func _circle_telegraph(root: Node3D, size: float, duration: float, color: Color) -> Node3D:
+	var rim := MeshKit.torus(maxf(size - 0.28, 0.05), size, color, Vector3.ZERO, 0.9, true)
+	rim.scale = Vector3(1, 0.08, 1)
+	rim.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	root.add_child(rim)
+	var fill := MeshInstance3D.new()
+	var disc := CylinderMesh.new()
+	disc.top_radius = size
+	disc.bottom_radius = size
+	disc.height = 0.02
+	disc.radial_segments = 32
+	disc.rings = 1
+	fill.mesh = disc
+	var fm := MeshKit.mat(color, 0.0, 0.16, true)
+	fm.no_depth_test = false
+	fill.material_override = fm
+	fill.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	root.add_child(fill)
+	var inner := MeshKit.torus(maxf(size * 0.08 - 0.2, 0.02), size * 0.08, color, Vector3.ZERO, 0.75, true)
+	inner.scale = Vector3(1, 0.08, 1)
+	inner.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	root.add_child(inner)
+	root.set_meta("warn", rim)
+	var grow := inner.create_tween()
+	grow.tween_property(inner, "scale", Vector3(12.0, 0.08, 12.0), maxf(duration * 0.9, 0.01)) \
+			.set_ease(Tween.EASE_IN).set_trans(Tween.TRANS_QUAD)
+	var tw := root.create_tween()
+	tw.tween_interval(maxf(duration * 0.9, 0.01))
+	tw.tween_property(rim, "transparency", 1.0, duration * 0.1)
+	tw.parallel().tween_property(fill, "transparency", 1.0, duration * 0.1)
+	tw.parallel().tween_property(inner, "transparency", 1.0, duration * 0.1)
 	tw.tween_callback(root.queue_free)
 	return root
 

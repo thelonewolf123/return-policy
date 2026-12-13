@@ -14,6 +14,8 @@ godot/asset-src/
   characters/kai.py          original hero generator
   blend/characters/kai.blend saved Blender source written by the generator
   characters/kai-preview.png Blender rest-pose preview
+  buildings/lean_to.py       original lean-to shelter generator
+  blend/buildings/lean_to.blend saved Blender source for the lean-to
   textures/terrain_textures.py  procedural PBR terrain texture generator (numpy)
 godot/assets/models/<category>/<id>.glb
 godot/assets/textures/terrain/<set>_albedo_height.png, <set>_normal_rough.png
@@ -69,3 +71,9 @@ godot --path godot --resolution 1920x720 res://tools/shot_kai.tscn -- res://../p
 - Voxel Tools GDExtension 1.7 (MIT)
 
 Jolt Physics and Recast/Detour are not separate downloads: Godot 4.7.2 ships Jolt as its physics engine and builds navigation meshes with Recast. Voxel-authored geometry should be baked to regular GLBs for gameplay.
+
+## Lean-to
+```
+/opt/bpyenv/bin/python asset-src/buildings/lean_to.py -- assets/models/buildings/lean_to.glb
+```
+Run from `godot/`. About 6.7k triangles: stone sill, plank floor, posts and braces, a single shingled pitch, back wall, side boards and a firewood stack.

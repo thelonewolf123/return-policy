@@ -61,6 +61,11 @@ var terrain_ready := false
 var nav: WorldNav
 ## One entry per tree scatter call: {"path", "mmis", "xforms", "bodies"}.
 var tree_groups: Array = []
+## Rocks, bushes and ground cover, same layout as tree_groups. Only the Black
+## Sun takes these (it absorbs everything); ordinary blasts leave them.
+## Untouched heights at the grass samples, to strip grass from torn ground.
+var _base_cache := PackedFloat32Array()
+var debris_groups: Array = []
 
 var settlements := [
 	{"id": "bellwick", "name": "Bellwick", "p": Vector2(-92, 4), "style": "bell", "seed": 1},
@@ -711,20 +716,29 @@ func height_texture() -> ImageTexture:
 	var fresh := _density_cache.size() != SAMPLES * SAMPLES
 	if fresh:
 		_density_cache.resize(SAMPLES * SAMPLES)
+		_base_cache.resize(SAMPLES * SAMPLES)
 	var data := PackedByteArray()
-	data.resize(SAMPLES * SAMPLES * 4)
+	data.resize(SAMPLES * SAMPLES * 8)
 	for j in SAMPLES:
 		for i in SAMPLES:
 			var idx := j * SAMPLES + i
-			var off := idx * 4
+			var off := idx * 8
 			var x := -HALF + i * CELL
 			var z := -HALF + j * CELL
 			var h := height_at(x, z)
 			if fresh:
 				_density_cache[idx] = _density_at(x, z, h)
+				_base_cache[idx] = h
+			# Torn ground (craters, the Black Sun pit) loses its grass.
+			var torn := clampf((_base_cache[idx] - h - 0.25) / 0.6, 0.0, 1.0)
 			data.encode_half(off, h)
-			data.encode_half(off + 2, _density_cache[idx])
-	var img := Image.create_from_data(SAMPLES, SAMPLES, false, Image.FORMAT_RGH, data)
+			data.encode_half(off + 2, _density_cache[idx] * (1.0 - torn))
+			# Original ground height: water only exists where the untouched
+			# terrain was below the waterline, so a pit dug next to a river
+			# doesn't uncover the river's plane hanging over it.
+			data.encode_half(off + 4, _base_cache[idx])
+			data.encode_half(off + 6, 1.0)
+	var img := Image.create_from_data(SAMPLES, SAMPLES, false, Image.FORMAT_RGBAH, data)
 	_height_tex = ImageTexture.create_from_image(img)
 	return _height_tex
 
@@ -1311,7 +1325,11 @@ void fragment() {
 	NORMAL = normalize((VIEW_MATRIX * vec4(n_world, 0.0)).xyz);
 
 	vec2 hm_uv = ((wpos.xz + vec2(half_size)) / grid_step + 0.5) / grid_size;
-	float floor_h = texture(height_map, hm_uv).r;
+	vec4 hm = texture(height_map, hm_uv);
+	float floor_h = hm.r;
+	if (hm.b > water_y + 0.6) {
+		discard;
+	}
 	float water_depth = max(water_y - floor_h, 0.0);
 	float k = 1.0 - exp(-water_depth * absorb);
 	float fres = pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 5.0);
@@ -1566,6 +1584,7 @@ func _build_props() -> void:
 	root.name = "Props"
 	add_child(root)
 	tree_groups.clear()
+	debris_groups.clear()
 
 	for i in 5:
 		_scatter_trees(root, "res://assets/models/nature/CommonTree_%d.gltf" % (i + 1), 130, 0.85, 1.35, "broadleaf")
@@ -1658,7 +1677,8 @@ func _scatter_asset(parent: Node, path: String, count: int, s_min: float, s_max:
 		var s := _rng.randf_range(s_min, s_max)
 		xforms.append(Transform3D(Basis(Vector3.UP, _rng.randf_range(0.0, TAU)).scaled(Vector3.ONE * s),
 			Vector3(x, height_at(x, z) - 0.05 * s, z)))
-	ModelKit.scatter_nodes(parent, path, xforms, false)
+	var mmis := ModelKit.scatter_nodes(parent, path, xforms, false)
+	debris_groups.append({"path": path, "mmis": mmis, "xforms": xforms, "bodies": []})
 
 
 func _scatter_rocks(parent: Node3D, path: String, count: int, s_min: float, s_max: float, collide: bool) -> void:
@@ -1678,7 +1698,9 @@ func _scatter_rocks(parent: Node3D, path: String, count: int, s_min: float, s_ma
 		if _rng.randf() > bias:
 			continue
 		xforms.append(_ground_xform(x, z, s, _rng.randf_range(0.0, TAU), 0.28))
-	ModelKit.scatter_nodes(parent, path, xforms, collide)
+	var mmis := ModelKit.scatter_nodes(parent, path, xforms, collide)
+	var bodies: Array = []
+	debris_groups.append({"path": path, "mmis": mmis, "xforms": xforms, "bodies": bodies})
 	if collide and not xforms.is_empty():
 		var body := StaticBody3D.new()
 		body.name = "Colliders_" + path.get_file().get_basename()
@@ -1693,6 +1715,7 @@ func _scatter_rocks(parent: Node3D, path: String, count: int, s_min: float, s_ma
 			col.shape = shape
 			col.transform = Transform3D(xf.basis.orthonormalized(), xf.origin + xf.basis.y.normalized() * 0.45 * s)
 			body.add_child(col)
+			bodies.append(col)
 
 
 ## Transform standing on the terrain, aligned to its normal and sunk by

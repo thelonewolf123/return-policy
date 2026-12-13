@@ -440,6 +440,12 @@ func _gather_features() -> Dictionary:
 		var b: Variant = out["bounds"]
 		if not (b is Rect2) or (b as Rect2).size.x <= 0.0:
 			out["bounds"] = Rect2(-512, -512, 1024, 1024)
+		else:
+			# The height and feature textures are square, so square the bounds
+			# around the playable area (keeps metres-per-pixel equal on both axes).
+			var r := b as Rect2
+			var side := maxf(r.size.x, r.size.y)
+			out["bounds"] = Rect2(r.get_center() - Vector2(side, side) * 0.5, Vector2(side, side))
 		return out
 	# Fallback: derive what SaintsRest exposes today.
 	var half := 512.0

@@ -15,6 +15,7 @@
 
 ## Original project assets
 - Kai (`godot/asset-src/characters/kai.py` → `godot/assets/models/characters/kai.glb`) is an original procedural Blender model authored for Return Policy.
+- Lean-to shelter (`godot/asset-src/buildings/lean_to.py` → `godot/assets/models/buildings/lean_to.glb`, source `godot/asset-src/blend/buildings/lean_to.blend`) is an original procedural Blender model authored for Return Policy. It replaces the earlier placeholder lean-to.
 - Terrain PBR textures (`godot/asset-src/textures/terrain_textures.py` → `godot/assets/textures/terrain/`) are original procedural assets generated for Return Policy.
 - Terrain color/height recipe, world layout, code, shaders (except explicitly credited third-party add-ons), dialogue and UI are original to this project.
 

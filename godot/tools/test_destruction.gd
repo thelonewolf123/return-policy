@@ -192,8 +192,8 @@ func _ready() -> void:
 	check("black_sun_finishes", not is_instance_valid(sun))
 	check("black_sun_kills_imp", not is_instance_valid(imp) or imp.is_dead())
 	var hc1 := h(c.x, c.z)
-	check("black_sun_bowl_deep", hc1 <= hc0 - 4.0, "h %f -> %f" % [hc0, hc1])
-	check("black_sun_bowl_mid", h(c.x + 25.0, c.z) < mid0 - 1.5, "h %f -> %f" % [mid0, h(c.x + 25.0, c.z)])
+	check("black_sun_bowl_deep", hc1 <= hc0 - 11.0, "h %f -> %f" % [hc0, hc1])
+	check("black_sun_bowl_mid", h(c.x + 25.0, c.z) < mid0 - 10.0, "h %f -> %f" % [mid0, h(c.x + 25.0, c.z)])
 	check("black_sun_spares_far", absf(h(c.x + 57.0, c.z) - far_a) < 0.01 and absf(h(c.x, c.z - 58.0) - far_b) < 0.01)
 	var bowl_found := false
 	for rec in Game.world()["craters"]:

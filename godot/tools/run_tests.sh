@@ -27,6 +27,7 @@ run_scene test_combat
 run_scene test_world
 run_scene test_minimap
 run_scene test_destruction
+run_scene test_live_world
 
 if [ "$FAILED" -ne 0 ]; then
   exit 1
