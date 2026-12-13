@@ -36,6 +36,7 @@ func _clear_enemies() -> void:
 
 
 func _ready() -> void:
+	Game.save_path = "user://test_combat_save.json"
 	Game.reset()
 	var floor_body := StaticBody3D.new()
 	floor_body.collision_layer = 1
@@ -113,7 +114,7 @@ func _ready() -> void:
 	player.lock_target = null
 	await _clear_enemies()
 
-	# --- black sun pulls then detonates ------------------------------------------
+	# --- black sun: channel, then pull + lift, then detonation ----------------
 	player.mana = player.MAX_MANA
 	var near := _spawn_enemy("knight", Vector3(0, 0.1, -10))
 	var far := _spawn_enemy("knight", Vector3(6, 0.1, -10))
@@ -121,14 +122,51 @@ func _ready() -> void:
 	player.lock_target = near
 	var gap0: float = far.global_position.distance_to(near.global_position)
 	var fhp: float = far.hp
-	player.cast_miracle(2)
-	await _frames(40)
-	var gap1: float = far.global_position.distance_to(near.global_position)
-	check("black_sun_pulls", gap1 < gap0 - 0.5, "gap %f -> %f" % [gap0, gap1])
-	await _frames(70)
-	check("black_sun_detonates", far.is_dead() or far.hp < fhp, "hp %f -> %f" % [fhp, far.hp])
+	var mana_sun := player.mana
+	check("black_sun_starts_charge", player.cast_miracle(2) and player.sun_charging)
+	check("black_sun_charge_free", is_equal_approx(player.mana, mana_sun))
+	await _frames(int(Player.SUN_CHARGE_TIME * 60.0) + 6)
+	check("black_sun_released", not player.sun_charging and get_tree().get_nodes_in_group("black_sun").size() == 1)
+	check("black_sun_costs", player.mana < mana_sun and float(player.cooldowns["black_sun"]) > 0.0)
+	var sun := get_tree().get_first_node_in_group("black_sun") as BlackSun
+	if sun != null:
+		check("black_sun_height", sun.core_position().y - sun.ground_at.y >= 20.0)
+	await _frames(int((BlackSun.GROW_TIME + 1.2) * 60.0))
+	var gap1: float = far.global_position.distance_to(near.global_position) if is_instance_valid(far) and is_instance_valid(near) else 0.0
+	var lifted := (is_instance_valid(far) and far.global_position.y > 1.0) or (is_instance_valid(near) and near.global_position.y > 1.0)
+	check("black_sun_pulls", gap1 < gap0 - 0.5 or lifted or not is_instance_valid(far), "gap %f -> %f" % [gap0, gap1])
+	check("black_sun_lifts", lifted or not is_instance_valid(far) or far.is_dead())
+	await _frames(int((BlackSun.HOLD_TIME + BlackSun.COLLAPSE_TIME) * 60.0))
+	check("black_sun_detonates", not is_instance_valid(far) or far.is_dead() or far.hp < fhp, "hp %f" % fhp)
+	check("black_sun_gone", get_tree().get_nodes_in_group("black_sun").is_empty())
 	player.lock_target = null
 	await _clear_enemies()
+
+	# --- black sun channel cancels for free on dash ------------------------------
+	player.cooldowns["black_sun"] = 0.0
+	player.mana = player.MAX_MANA
+	player.cast_miracle(2)
+	await _frames(10)
+	player.roll_cool = 0.0
+	player._try_roll()
+	await _frames(3)
+	check("black_sun_dash_cancels", not player.sun_charging and is_equal_approx(player.mana, player.MAX_MANA)
+		and float(player.cooldowns["black_sun"]) <= 0.0)
+	await _frames(30)
+
+	# --- slot selection + left click fallback -------------------------------------
+	player.select_slot(0)
+	check("select_slot", player.selected_slot == 0 and player.selected_id() == "thunderclap")
+	player.cooldowns["thunderclap"] = 2.0
+	player.mana = player.MAX_MANA
+	player.attacking = 0
+	await _frames(30)
+	player.attacking = 0
+	player.primary_attack()
+	check("lmb_falls_back_to_staff", player.attacking == 1)
+	await _frames(40)
+	check("staff_combo_ends", player.attacking == 0)
+	player.cooldowns["thunderclap"] = 0.0
 
 	# --- meteor --------------------------------------------------------------------
 	player.mana = player.MAX_MANA

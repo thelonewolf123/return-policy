@@ -258,6 +258,101 @@ func telegraph(pos: Vector3, shape: String, size: float, duration: float,
 	return root
 
 
+func flash(pos: Vector3, color: Color, energy: float = 4.0, light_range: float = 10.0,
+		duration: float = 0.25) -> void:
+	var root := _make_root()
+	if root == null:
+		return
+	root.global_position = pos
+	var light := OmniLight3D.new()
+	light.light_color = color
+	light.light_energy = energy
+	light.omni_range = light_range
+	light.shadow_enabled = false
+	root.add_child(light)
+	var tw := light.create_tween()
+	tw.tween_property(light, "light_energy", 0.0, duration).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_EXPO)
+	tw.tween_callback(root.queue_free)
+
+
+const MAX_SMOLDERS := 10
+var _smolders: Array[GPUParticles3D] = []
+
+
+## Smoke column + embers, budgeted: the oldest smolder makes room.
+func smolder(pos: Vector3, radius: float = 1.0, life: float = 20.0) -> void:
+	_smolders = _smolders.filter(func(p: GPUParticles3D) -> bool: return is_instance_valid(p))
+	if _smolders.size() >= MAX_SMOLDERS:
+		var oldest: GPUParticles3D = _smolders.pop_front()
+		oldest.queue_free()
+	var smoke := GPUParticles3D.new()
+	smoke.amount = 26
+	smoke.lifetime = 4.5
+	smoke.visibility_aabb = AABB(Vector3(-8, -2, -8), Vector3(16, 22, 16))
+	smoke.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var pm := ParticleProcessMaterial.new()
+	pm.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_SPHERE
+	pm.emission_sphere_radius = radius
+	pm.direction = Vector3.UP
+	pm.spread = 14.0
+	pm.initial_velocity_min = 1.0
+	pm.initial_velocity_max = 2.2
+	pm.gravity = Vector3(0.5, 0.35, 0.2)
+	pm.damping_min = 0.2
+	pm.damping_max = 0.6
+	pm.scale_min = 1.2
+	pm.scale_max = 2.6
+	var curve := Curve.new()
+	curve.add_point(Vector2(0, 0.4))
+	curve.add_point(Vector2(1, 1.6))
+	var ct := CurveTexture.new()
+	ct.curve = curve
+	pm.scale_curve = ct
+	var grad := Gradient.new()
+	grad.set_color(0, Color(0.16, 0.14, 0.13, 0.55))
+	grad.set_color(1, Color(0.35, 0.33, 0.31, 0.0))
+	var gt := GradientTexture1D.new()
+	gt.gradient = grad
+	pm.color_ramp = gt
+	smoke.process_material = pm
+	var quad := QuadMesh.new()
+	quad.size = Vector2(1.0, 1.0)
+	var sm := StandardMaterial3D.new()
+	sm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	sm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	sm.vertex_color_use_as_albedo = true
+	sm.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
+	sm.albedo_texture = _soft_dot()
+	quad.material = sm
+	smoke.draw_pass_1 = quad
+	add_child(smoke)
+	smoke.global_position = pos
+	_smolders.append(smoke)
+	sparks(pos, Color(1.0, 0.5, 0.15), 10, 3.0, 0.06, 1.2, Vector3.UP, 1.5, 40.0, false)
+	var tw := smoke.create_tween()
+	tw.tween_interval(maxf(life - 4.5, 0.5))
+	tw.tween_callback(func() -> void: smoke.emitting = false)
+	tw.tween_interval(4.6)
+	tw.tween_callback(smoke.queue_free)
+
+
+var _dot_tex: ImageTexture
+
+
+func _soft_dot() -> ImageTexture:
+	if _dot_tex != null:
+		return _dot_tex
+	var n := 32
+	var img := Image.create_empty(n, n, false, Image.FORMAT_RGBA8)
+	for y in n:
+		for x in n:
+			var d := Vector2(x - n * 0.5 + 0.5, y - n * 0.5 + 0.5).length() / (n * 0.5)
+			var a := clampf(1.0 - d, 0.0, 1.0)
+			img.set_pixel(x, y, Color(1, 1, 1, a * a))
+	_dot_tex = ImageTexture.create_from_image(img)
+	return _dot_tex
+
+
 func _make_root() -> Node3D:
 	if _active_effects >= MAX_ACTIVE_EFFECTS:
 		return null

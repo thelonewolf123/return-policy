@@ -19,6 +19,9 @@ var _ascend_label: Label
 var _heals_label: Label
 var _slots: Array[Dictionary] = []
 var _slot_row: HBoxContainer
+var _cast_hint: Label
+var _charge_bar: ProgressBar
+var _charge_label: Label
 var _boss_box: VBoxContainer
 var _boss_name: Label
 var _boss_sub: Label
@@ -57,6 +60,10 @@ func _ready() -> void:
 	Events.miracle_unlocked.connect(func(_id: String) -> void: _refresh_ticket())
 	Events.dialogue_started.connect(_on_dialogue_started)
 	Events.dialogue_ended.connect(_on_dialogue_ended)
+	Events.miracle_selected.connect(_on_miracle_selected)
+	Events.world_damage_changed.connect(func() -> void:
+		if _ticket_open:
+			_refresh_ticket())
 
 
 func _build() -> void:
@@ -134,7 +141,42 @@ func _build() -> void:
 		cd.size = Vector2(126, 64)
 		cd.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		inner.add_child(cd)
-		_slots.append({"panel": panel, "name": name_label, "cd": cd, "key": key})
+		var tag := _label("", 11, Color(0.85, 0.75, 1.0))
+		tag.position = Vector2(64, 4)
+		tag.size = Vector2(58, 14)
+		tag.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		inner.add_child(tag)
+		_slots.append({"panel": panel, "name": name_label, "cd": cd, "key": key, "style": sb, "tag": tag})
+
+	# what left click will do right now
+	_cast_hint = _label("", 14, Color(0.86, 0.8, 1.0))
+	_cast_hint.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
+	_cast_hint.offset_top = -130
+	_cast_hint.offset_bottom = -110
+	_cast_hint.offset_left = -320
+	_cast_hint.offset_right = 320
+	_cast_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_root.add_child(_cast_hint)
+
+	# channel / charge meter (Ruin Blast, Black Sun)
+	_charge_bar = _bar(220, 8, MiracleDefs.ARCANE, Color(0.05, 0.04, 0.09, 0.8))
+	_charge_bar.set_anchors_preset(Control.PRESET_CENTER)
+	_charge_bar.offset_left = -110
+	_charge_bar.offset_right = 110
+	_charge_bar.offset_top = 70
+	_charge_bar.offset_bottom = 78
+	_charge_bar.max_value = 1.0
+	_charge_bar.visible = false
+	_root.add_child(_charge_bar)
+	_charge_label = _label("", 13, Color(0.86, 0.8, 1.0))
+	_charge_label.set_anchors_preset(Control.PRESET_CENTER)
+	_charge_label.offset_left = -160
+	_charge_label.offset_right = 160
+	_charge_label.offset_top = 82
+	_charge_label.offset_bottom = 100
+	_charge_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_charge_label.visible = false
+	_root.add_child(_charge_label)
 
 	# boss bar
 	_boss_box = VBoxContainer.new()
@@ -277,7 +319,7 @@ func _build() -> void:
 	var gap2 := Control.new()
 	gap2.custom_minimum_size = Vector2(0, 18)
 	title_box.add_child(gap2)
-	var controls := _label("WASD move · Shift sprint / Phase Step · LMB spellblade · RMB hold Ruin Blast · Q Ward\n1–4 Miracles · E Ascend (full Fury) · L / MMB lock-on · F interact · R heal · Tab claim ticket · F2 boss", 13, Color(0.7, 0.67, 0.58))
+	var controls := _label(CONTROLS_HINT, 13, Color(0.7, 0.67, 0.58))
 	controls.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	title_box.add_child(controls)
 
@@ -315,6 +357,9 @@ func _build() -> void:
 		_chapter.visible = false
 		show_title(Game.has_save()))
 	chapter_box.add_child(title_btn)
+
+
+const CONTROLS_HINT := "WASD move · Shift sprint / Phase Step (cancels a channel) · Q Ward\n1–4 select Miracle · LMB cast it (staff bolts while it recovers) · hold RMB Ruin Blast\nE Ascend (full Fury) · L / MMB lock-on · F interact · R heal · Tab claim ticket · F2 boss"
 
 
 func _label(text: String, size: int, color: Color) -> Label:
@@ -420,7 +465,12 @@ func _refresh_ticket() -> void:
 		var data: Dictionary = MiracleDefs.get_def(String(m))
 		lines.append("    ✦ %s — %s" % [String(data.get("name", m)), String(data.get("desc", ""))])
 	lines.append("")
-	lines.append("  DAMAGES CLAIMED:     none (yet)")
+	var dmg := GroundDestruction.stats()
+	if int(dmg["craters"]) + int(dmg["props"]) + int(dmg["trees"]) + int(dmg["scorch"]) == 0:
+		lines.append("  DAMAGES CLAIMED:     none (yet)")
+	else:
+		lines.append("  DAMAGES CLAIMED:     %d craters · %d buildings/props destroyed · %d trees felled · %d scorch marks"
+			% [int(dmg["craters"]), int(dmg["props"]), int(dmg["trees"]), int(dmg["scorch"])])
 	lines.append("  COMPLAINTS FILED:    %d" % (1 if Game.flag("met_astraea") else 0))
 	lines.append("")
 	lines.append("  [Tab] close")
@@ -454,6 +504,57 @@ func _process(_delta: float) -> void:
 			cd.size.y = 64.0 * ratio
 			var affordable: bool = player.mana >= float(data.get("cost", 0.0)) or player.ascension > 0.0
 			name_label.modulate = Color(1, 1, 1, 1) if affordable else Color(1, 1, 1, 0.45)
+			if not affordable:
+				cd.size.y = maxf(cd.size.y, 64.0 * 0.35)
+			var selected := i == player.selected_slot
+			var sb: StyleBoxFlat = slot["style"]
+			var tag: Label = slot["tag"]
+			sb.border_color = Color(0.82, 0.62, 1.0, 1.0) if selected else Color(0.72, 0.62, 0.4, 0.55)
+			sb.set_border_width_all(3 if selected else 1)
+			sb.bg_color = Color(0.13, 0.08, 0.2, 0.86) if selected else Color(0.06, 0.07, 0.1, 0.78)
+			if selected:
+				tag.text = "LMB" if ratio <= 0.0 and affordable else "STAFF"
+				tag.modulate = Color(1, 1, 1, 1) if tag.text == "LMB" else Color(1, 0.8, 0.5, 1)
+			else:
+				tag.text = ""
+		_update_cast_hint(loadout)
+
+
+func _update_cast_hint(loadout: Array) -> void:
+	if _cast_hint == null:
+		return
+	var id := String(loadout[player.selected_slot]) if player.selected_slot < loadout.size() else ""
+	var data: Dictionary = MiracleDefs.get_def(id)
+	var nice := String(data.get("name", id))
+	if player.sun_charging:
+		_cast_hint.text = "BLACK SUN — channelling · Shift to cancel"
+	elif id == "":
+		_cast_hint.text = "LMB  staff bolts"
+	elif player.can_cast(id):
+		_cast_hint.text = "LMB  %s" % nice
+	elif float(player.cooldowns.get(id, 0.0)) > 0.0:
+		_cast_hint.text = "LMB  staff bolts   (%s recovering %.1fs)" % [nice, float(player.cooldowns[id])]
+	else:
+		_cast_hint.text = "LMB  staff bolts   (%s needs %d Mana)" % [nice, int(data.get("cost", 0))]
+	var channelling := player.sun_charging or player.charging
+	_charge_bar.visible = channelling
+	_charge_label.visible = channelling
+	if player.sun_charging:
+		_charge_bar.value = player.sun_charge_ratio()
+		_charge_label.text = "BLACK SUN"
+	elif player.charging:
+		_charge_bar.value = clampf(player.charge / MiracleDefs.BLAST_CHARGE_TIME, 0.0, 1.0)
+		_charge_label.text = "RUIN BLAST" if _charge_bar.value < 1.0 else "RUIN BLAST — release"
+
+
+func _on_miracle_selected(slot: int) -> void:
+	if slot < 0 or slot >= _slots.size():
+		return
+	var panel: PanelContainer = _slots[slot]["panel"]
+	panel.pivot_offset = panel.size * 0.5
+	panel.scale = Vector2(1.12, 1.12)
+	var tw := panel.create_tween()
+	tw.tween_property(panel, "scale", Vector2.ONE, 0.18).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_BACK)
 
 
 func _unhandled_input(event: InputEvent) -> void:

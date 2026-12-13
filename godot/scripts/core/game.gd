@@ -3,7 +3,11 @@ extends Node
 
 const SAVE_PATH := "user://return_policy_save.json"
 ## v2: magic-fighter rework (full starting kit, empowered Miracles).
-const SAVE_VERSION := 2
+## v3: persistent world damage (craters, scorch, props, trees) in state.world.
+const SAVE_VERSION := 3
+
+## Overridable so tests never clobber a player's real save.
+var save_path := SAVE_PATH
 
 var state := {}
 var _hitstop := false
@@ -33,7 +37,27 @@ func reset() -> void:
 		"flags": {},
 		"position": [0.0, 0.0, 60.0],
 		"playtime": 0.0,
+		"world": empty_world(),
 	}
+	if is_inside_tree():
+		Events.world_state_loaded.emit(true)
+
+
+static func empty_world() -> Dictionary:
+	return {"craters": [], "scorch": [], "props": {}, "trees": {}}
+
+
+func world() -> Dictionary:
+	if not (state.get("world") is Dictionary):
+		state["world"] = empty_world()
+	var w: Dictionary = state["world"]
+	for key in ["craters", "scorch"]:
+		if not (w.get(key) is Array):
+			w[key] = []
+	for key in ["props", "trees"]:
+		if not (w.get(key) is Dictionary):
+			w[key] = {}
+	return w
 
 
 func has_miracle(id: String) -> bool:
@@ -105,36 +129,64 @@ func save_game(position: Vector3 = Vector3.INF) -> void:
 	if position != Vector3.INF:
 		state["position"] = [position.x, position.y, position.z]
 	state["playtime"] = _playtime
-	var f := FileAccess.open(SAVE_PATH, FileAccess.WRITE)
+	var f := FileAccess.open(save_path, FileAccess.WRITE)
 	if f == null:
 		return
-	f.store_string(JSON.stringify(state, "\t"))
+	# World damage is large-ish; tabs only for the small top level would still
+	# indent every record, so keep the file compact.
+	f.store_string(JSON.stringify(state))
+	_last_save_ms = Time.get_ticks_msec()
+
+
+var _last_save_ms := -100000
+var _save_queued := false
+
+
+## Debounced save for frequent events (world damage): at most every `gap` s.
+func request_save(gap: float = 2.0) -> void:
+	if _save_queued:
+		return
+	var wait := gap - float(Time.get_ticks_msec() - _last_save_ms) / 1000.0
+	if wait <= 0.0:
+		save_game()
+		return
+	_save_queued = true
+	await get_tree().create_timer(wait, true, false, true).timeout
+	_save_queued = false
+	save_game()
 
 
 func has_save() -> bool:
-	return FileAccess.file_exists(SAVE_PATH)
+	return FileAccess.file_exists(save_path)
 
 
 func load_game() -> bool:
-	if not FileAccess.file_exists(SAVE_PATH):
+	if not FileAccess.file_exists(save_path):
 		return false
-	var f := FileAccess.open(SAVE_PATH, FileAccess.READ)
+	var f := FileAccess.open(save_path, FileAccess.READ)
 	if f == null:
 		return false
 	var parsed: Variant = JSON.parse_string(f.get_as_text())
 	if not (parsed is Dictionary):
 		return false
 	var data: Dictionary = parsed
-	if int(data.get("version", 0)) != SAVE_VERSION:
+	var version := int(data.get("version", 0))
+	if version < 2 or version > SAVE_VERSION:
 		return false
+	if version == 2:
+		# v2 -> v3: the world was never damaged before saves remembered it.
+		data["world"] = empty_world()
+		data["version"] = SAVE_VERSION
 	state = data
+	world()
 	_playtime = float(state.get("playtime", 0.0))
+	Events.world_state_loaded.emit(false)
 	return true
 
 
 func clear_save() -> void:
-	if FileAccess.file_exists(SAVE_PATH):
-		DirAccess.remove_absolute(ProjectSettings.globalize_path(SAVE_PATH))
+	if FileAccess.file_exists(save_path):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(save_path))
 
 
 ## A very short freeze on impact. Runs on the global (unscaled) clock.

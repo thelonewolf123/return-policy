@@ -82,3 +82,17 @@ static func telegraph(parent: Node, pos: Vector3, shape: String, size: float, du
 	if director != null and director.has_method("telegraph"):
 		return director.call("telegraph", pos, shape, size, duration, color) as Node3D
 	return Node3D.new()
+
+
+## A short point-light flash (impacts, casts, collapses).
+static func flash(pos: Vector3, color: Color, energy: float = 4.0, light_range: float = 10.0, duration: float = 0.25) -> void:
+	var director := _director()
+	if director != null and director.has_method("flash"):
+		director.call("flash", pos, color, energy, light_range, duration)
+
+
+## Lingering smoke and embers over damaged props and burnt trees.
+static func smolder(pos: Vector3, radius: float = 1.0, life: float = 20.0) -> void:
+	var director := _director()
+	if director != null and director.has_method("smolder"):
+		director.call("smolder", pos, radius, life)

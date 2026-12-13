@@ -42,6 +42,8 @@ var _nav_agent: NavigationAgent3D
 var _nav_timer := 0.0
 var _nav_target := Vector3.ZERO
 var _stun := 0.0
+## While positive, gravity is suspended (held aloft by a Black Sun).
+var _float_time := 0.0
 
 
 func configure(kind_id: String) -> void:
@@ -142,7 +144,10 @@ func _physics_process(delta: float) -> void:
 	to.y = 0.0
 	var dist := to.length()
 
-	if not is_on_floor():
+	_float_time = maxf(0.0, _float_time - delta)
+	if _float_time > 0.0:
+		pass
+	elif not is_on_floor():
 		velocity.y -= 30.0 * delta
 	elif velocity.y <= 0.0:
 		velocity.y = 0.0
@@ -198,6 +203,8 @@ func _physics_process(delta: float) -> void:
 			if _timer > _stun and is_on_floor():
 				_state = "chase"
 				_timer = 0.0
+				if model != null:
+					model.rotation = Vector3.ZERO
 
 	move_and_slide()
 	_animate(delta)
@@ -271,7 +278,7 @@ func _start_attack() -> void:
 	else:
 		t = Vfx.telegraph(get_parent(), global_position, "circle", attack_range + 0.6, windup, Color(1.0, 0.4, 0.2))
 	_telegraph = t
-	Audio.play("enemy_attack", global_position, 0.15)
+	Audio.play("claw", global_position, 0.15)
 
 
 func _do_attack() -> void:
@@ -290,7 +297,7 @@ func _do_attack() -> void:
 		var p := ThornProjectile.new()
 		p.setup(origin, dir, 13.0, damage, Color(0.55, 0.9, 0.35))
 		get_parent().add_child(p)
-		Audio.play("sword", origin, 0.2)
+		Audio.play("claw", origin, 0.2)
 	elif kind == "knight":
 		if dist < attack_range + 1.2:
 			_player.take_damage(damage, global_position)
@@ -300,7 +307,7 @@ func _do_attack() -> void:
 	else:
 		if dist < attack_range + 0.7:
 			_player.take_damage(damage, global_position)
-		Audio.play("sword", global_position, 0.2)
+		Audio.play("claw", global_position, 0.2)
 		Vfx.sparks(get_parent(), global_position + Vector3.UP * 0.8, Color(0.8, 0.6, 0.3), 6, 4.0, 0.07, 0.3)
 
 
@@ -346,6 +353,26 @@ func pull(center: Vector3, strength: float = 1.0) -> void:
 		var spd := clampf(dist * 2.6, 2.0, 14.0) * strength
 		velocity.x = to.x / dist * spd
 		velocity.z = to.z / dist * spd
+
+
+## Black Sun absorption: lifted off the ground and dragged into the core.
+func absorb(core: Vector3, strength: float = 1.0) -> void:
+	if dead:
+		return
+	_stun_for(0.4)
+	_float_time = 0.2
+	var to := core - global_position
+	var dist := to.length()
+	if dist < 0.01:
+		return
+	var spd := clampf(4.0 + 220.0 / maxf(dist, 2.0), 4.0, 26.0) * strength
+	var want := to / dist * spd
+	# Start by tearing them upward, then fall in along the line to the core.
+	want.y = maxf(want.y, 3.0 * strength)
+	velocity = velocity.lerp(want, 0.18)
+	if model != null:
+		model.rotation.x += 0.08 * strength
+		model.rotation.z += 0.05 * strength
 
 
 func _stun_for(seconds: float) -> void:
