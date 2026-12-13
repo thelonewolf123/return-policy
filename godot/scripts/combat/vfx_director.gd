@@ -1,0 +1,307 @@
+extends Node3D
+## Central combat-effect budget and pooling service (autoload: VfxDirector).
+##
+## Common sparks use pooled GPUParticles3D nodes. Rings, pillars, bolts and
+## telegraphs remain lightweight procedural geometry. Authored Effekseer
+## effects are used when their compiled .efkefc resources exist; otherwise the
+## procedural fallback keeps gameplay readable in headless tests and exports
+## that do not include effect-authoring files.
+
+const MAX_PARTICLE_POOL := 28
+const MAX_ACTIVE_EFFECTS := 90
+const EFFEKSEER_EFFECTS := {
+	"thunderclap": "res://assets/effects/thunderclap.efkefc",
+	"stonefall": "res://assets/effects/stonefall.efkefc",
+	"outburst": "res://assets/effects/outburst.efkefc",
+}
+
+var _particle_pool: Array[GPUParticles3D] = []
+var _active_effects := 0
+
+
+func _ready() -> void:
+	process_mode = Node.PROCESS_MODE_ALWAYS
+	name = "VfxDirector"
+
+
+func active_count() -> int:
+	return _active_effects
+
+
+func miracle(effect_id: String, pos: Vector3, effect_scale: float = 1.0) -> bool:
+	var path := String(EFFEKSEER_EFFECTS.get(effect_id, ""))
+	if path.is_empty() or not ResourceLoader.exists(path):
+		return false
+	if not ClassDB.class_exists("EffekseerEmitter3D"):
+		return false
+	if _active_effects >= MAX_ACTIVE_EFFECTS:
+		return false
+	var effect = load(path)
+	if effect == null:
+		return false
+	var emitter := ClassDB.instantiate("EffekseerEmitter3D") as Node3D
+	if emitter == null:
+		return false
+	add_child(emitter)
+	emitter.global_position = pos
+	emitter.scale = Vector3.ONE * maxf(effect_scale, 0.01)
+	emitter.set("effect", effect)
+	emitter.set("autoplay", false)
+	emitter.set("autofree", true)
+	_active_effects += 1
+	emitter.tree_exited.connect(_on_transient_exited)
+	if emitter.has_signal("finished"):
+		emitter.connect("finished", _on_effekseer_finished.bind(emitter))
+	if emitter.has_method("play"):
+		emitter.call("play")
+	return true
+
+
+func sparks(pos: Vector3, color: Color, count: int = 12, speed: float = 7.0,
+		size: float = 0.09, life: float = 0.45, direction: Vector3 = Vector3.UP,
+		gravity_y: float = -5.0, spread: float = 180.0, collide: bool = false) -> void:
+	var particles := _get_particle()
+	if particles == null:
+		return
+	_active_effects += 1
+	particles.global_position = pos
+	particles.amount = maxi(count, 1)
+	particles.lifetime = maxf(life, 0.05)
+	particles.explosiveness = 0.92
+	particles.randomness = 0.65
+	particles.trail_enabled = true
+	particles.trail_lifetime = clampf(life * 0.55, 0.10, 0.30)
+	particles.collision_base_size = maxf(size * 0.7, 0.02)
+	var pm := particles.process_material as ParticleProcessMaterial
+	if pm == null:
+		pm = ParticleProcessMaterial.new()
+		particles.process_material = pm
+	pm.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_SPHERE
+	pm.emission_sphere_radius = 0.16
+	pm.direction = direction.normalized() if direction.length_squared() > 0.001 else Vector3.UP
+	pm.spread = spread
+	pm.flatness = 0.62
+	pm.initial_velocity_min = speed * 0.45
+	pm.initial_velocity_max = speed * 1.15
+	pm.gravity = Vector3(0, gravity_y, 0)
+	pm.damping_min = 1.0
+	pm.damping_max = 3.0
+	pm.angle_min = -180.0
+	pm.angle_max = 180.0
+	pm.angular_velocity_min = -720.0
+	pm.angular_velocity_max = 720.0
+	pm.radial_accel_min = 1.0
+	pm.radial_accel_max = 3.5
+	pm.particle_flag_align_y = true
+	pm.collision_mode = ParticleProcessMaterial.COLLISION_RIGID if collide else ParticleProcessMaterial.COLLISION_DISABLED
+	pm.collision_bounce = 0.45
+	pm.collision_friction = 0.25
+	pm.scale_min = size * 3.2
+	pm.scale_max = size * 5.5
+	pm.color = color
+	particles.material_override = MeshKit.mat(color, 2.4, 1.0, true)
+	particles.restart()
+	particles.emitting = true
+
+
+func burst(pos: Vector3, color: Color, count: int = 18, speed: float = 8.0,
+		size: float = 0.12, life: float = 0.7) -> void:
+	sparks(pos, color, count, speed, size, life, Vector3.UP, -9.0, 180.0, true)
+
+
+func ring(pos: Vector3, radius: float, color: Color, duration: float = 0.45,
+		height: float = 0.06) -> Node3D:
+	var root := _make_root()
+	if root == null:
+		return Node3D.new()
+	root.global_position = pos + Vector3.UP * height
+	var ring_mesh := MeshKit.torus(radius * 0.82, radius, color, Vector3.ZERO, 0.9, true)
+	ring_mesh.scale = Vector3(0.15, 0.4, 0.15)
+	root.add_child(ring_mesh)
+	var tw := root.create_tween()
+	tw.set_parallel(true)
+	tw.tween_property(ring_mesh, "scale", Vector3.ONE, duration).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_QUART)
+	tw.tween_property(ring_mesh, "transparency", 1.0, duration)
+	tw.chain().tween_callback(root.queue_free)
+	return root
+
+
+func shockwave(pos: Vector3, radius: float, color: Color, duration: float = 0.5) -> void:
+	var root := _make_root()
+	if root == null:
+		return
+	root.global_position = pos + Vector3.UP * 0.12
+	for i in 3:
+		var r := MeshKit.torus(radius * (0.62 + 0.18 * i), radius * (0.72 + 0.18 * i), color, Vector3.ZERO, 0.55, true)
+		r.scale = Vector3(0.2, 0.5, 0.2)
+		root.add_child(r)
+		var tw := r.create_tween()
+		tw.set_parallel(true)
+		tw.tween_property(r, "scale", Vector3.ONE, duration + i * 0.06).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_QUART)
+		tw.tween_property(r, "transparency", 1.0, duration + i * 0.06)
+	var dust_count := 8
+	for i in dust_count:
+		var dust := MeshKit.sphere(0.25, Color(0.85, 0.8, 0.7, 0.6), Vector3.ZERO, 5)
+		root.add_child(dust)
+		var a := TAU * float(i) / float(dust_count)
+		var out := Vector3(cos(a), 0.1, sin(a)) * radius * randf_range(0.5, 1.0)
+		var tw2 := dust.create_tween()
+		tw2.set_parallel(true)
+		tw2.tween_property(dust, "position", out, duration).set_ease(Tween.EASE_OUT)
+		tw2.tween_property(dust, "scale", Vector3(2.4, 2.4, 2.4), duration)
+		tw2.tween_property(dust, "transparency", 1.0, duration)
+	var light := OmniLight3D.new()
+	light.light_color = color
+	light.light_energy = 5.0
+	light.omni_range = radius * 1.6
+	root.add_child(light)
+	var lt := light.create_tween()
+	lt.tween_property(light, "light_energy", 0.0, duration)
+	burst(pos + Vector3.UP * 0.3, color, 18, radius * 1.15, 0.11, duration + 0.25)
+	var cleanup := root.create_tween()
+	cleanup.tween_interval(duration + 0.08)
+	cleanup.tween_callback(root.queue_free)
+
+
+func bolt(from: Vector3, to: Vector3, color: Color, width: float = 0.12, life: float = 0.35) -> void:
+	var root := _make_root()
+	if root == null:
+		return
+	root.global_position = from
+	var dir := to - from
+	if dir.length() < 0.01:
+		root.queue_free()
+		return
+	var prev := Vector3.ZERO
+	for i in 5:
+		var t := float(i + 1) / 5.0
+		var point := dir * t
+		point.x += randf_range(-0.6, 0.6) * (1.0 - t) * 3.0
+		point.z += randf_range(-0.6, 0.6) * (1.0 - t) * 3.0
+		var seg := point - prev
+		var mid := (point + prev) * 0.5
+		var c := MeshKit.cyl(width, seg.length(), color, mid, 4, 3.0)
+		root.add_child(c)
+		c.global_position = from + mid
+		c.look_at(from + mid + seg, Vector3.UP)
+		c.rotate_object_local(Vector3.RIGHT, PI * 0.5)
+		var ct := c.create_tween()
+		ct.tween_property(c, "transparency", 1.0, life)
+		prev = point
+	var cleanup := root.create_tween()
+	cleanup.tween_interval(life + 0.05)
+	cleanup.tween_callback(root.queue_free)
+
+
+func pillar(pos: Vector3, color: Color, radius: float = 1.4, height: float = 16.0,
+		duration: float = 0.55) -> void:
+	var root := _make_root()
+	if root == null:
+		return
+	root.global_position = pos
+	var core := MeshKit.cyl(radius, height, color, Vector3(0, height * 0.5, 0), 8, 4.0)
+	core.scale = Vector3(0.3, 0.01, 0.3)
+	root.add_child(core)
+	var tw := core.create_tween()
+	tw.set_parallel(true)
+	tw.tween_property(core, "scale", Vector3.ONE, 0.08).set_ease(Tween.EASE_OUT)
+	tw.tween_property(core, "transparency", 1.0, duration).set_delay(duration * 0.35)
+	for i in 6:
+		var a := TAU * float(i) / 6.0
+		bolt(root.global_position + Vector3(cos(a) * radius * 0.9, height, sin(a) * radius * 0.9),
+			root.global_position + Vector3(randf_range(-1, 1), 0, randf_range(-1, 1)), color, 0.09, duration * 0.7)
+	var light := OmniLight3D.new()
+	light.light_color = color
+	light.light_energy = 9.0
+	light.omni_range = 18.0
+	root.add_child(light)
+	var lt := light.create_tween()
+	lt.tween_property(light, "light_energy", 0.0, duration)
+	sparks(pos, color, 16, 9.0, 0.12, duration * 0.8, Vector3.UP, -6.0, 180.0, true)
+	sparks(pos + Vector3.UP * height * 0.72, color, 26, 7.0, 0.10, duration, Vector3.DOWN, -14.0, 32.0, true)
+	var cleanup := root.create_tween()
+	cleanup.tween_interval(duration + 0.1)
+	cleanup.tween_callback(root.queue_free)
+
+
+func heal(pos: Vector3, color: Color) -> void:
+	sparks(pos + Vector3.UP * 0.35, color, 12, 2.2, 0.09, 0.8, Vector3.UP, 2.0, 28.0, false)
+	ring(pos, 1.1, color, 0.55, 0.12)
+
+
+func death_burst(pos: Vector3, color: Color) -> void:
+	burst(pos + Vector3.UP * 0.8, color, 28, 7.5, 0.14, 0.9)
+	ring(pos, 2.2, color, 0.6, 0.4)
+
+
+func telegraph(pos: Vector3, shape: String, size: float, duration: float,
+		color: Color = Color(1.0, 0.35, 0.15)) -> Node3D:
+	var root := _make_root()
+	if root == null:
+		return Node3D.new()
+	root.global_position = pos + Vector3.UP * 0.05
+	var mi: MeshInstance3D
+	if shape == "line":
+		mi = MeshKit.box(Vector3(1.2, 0.06, size), color, Vector3(0, 0, -size * 0.5), 0.0)
+	elif shape == "arc":
+		mi = MeshKit.torus(size * 0.4, size, color, Vector3.ZERO, 0.34)
+	else:
+		mi = MeshKit.cyl(size, 0.06, color, Vector3.ZERO, 20)
+		mi.scale = Vector3(0.9, 1, 0.9)
+	root.add_child(mi)
+	root.set_meta("warn", mi)
+	var tw := mi.create_tween()
+	tw.tween_property(mi, "transparency", 0.0, duration * 0.35)
+	tw.tween_property(mi, "transparency", 0.85, duration * 0.2)
+	tw.tween_interval(maxf(duration * 0.45, 0.01))
+	tw.tween_callback(root.queue_free)
+	return root
+
+
+func _make_root() -> Node3D:
+	if _active_effects >= MAX_ACTIVE_EFFECTS:
+		return null
+	_active_effects += 1
+	var root := Node3D.new()
+	add_child(root)
+	root.tree_exited.connect(_on_transient_exited)
+	return root
+
+
+func _on_transient_exited() -> void:
+	_active_effects = maxi(_active_effects - 1, 0)
+
+
+func _on_effekseer_finished(emitter: Node) -> void:
+	if is_instance_valid(emitter):
+		emitter.queue_free()
+
+
+func _get_particle() -> GPUParticles3D:
+	for particles in _particle_pool:
+		if is_instance_valid(particles) and not particles.emitting:
+			return particles
+	if _particle_pool.size() >= MAX_PARTICLE_POOL or _active_effects >= MAX_ACTIVE_EFFECTS:
+		return null
+	var particles := GPUParticles3D.new()
+	particles.one_shot = true
+	particles.explosiveness = 0.92
+	particles.randomness = 0.65
+	particles.visibility_aabb = AABB(Vector3(-9, -9, -9), Vector3(18, 18, 18))
+	var box := BoxMesh.new()
+	box.size = Vector3(0.035, 0.5, 0.035)
+	particles.draw_pass_1 = box
+	particles.process_material = ParticleProcessMaterial.new()
+	particles.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	particles.trail_enabled = true
+	particles.trail_lifetime = 0.22
+	add_child(particles)
+	particles.finished.connect(_on_particle_finished.bind(particles))
+	_particle_pool.append(particles)
+	return particles
+
+
+func _on_particle_finished(particles: GPUParticles3D) -> void:
+	if is_instance_valid(particles):
+		particles.emitting = false
+	_active_effects = maxi(_active_effects - 1, 0)

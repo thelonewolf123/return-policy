@@ -1,0 +1,31 @@
+# Godot caches and local exports
+.godot/
+godot/.godot/
+build/
+dist/
+
+# Python tooling
+__pycache__/
+*.py[cod]
+.venv/
+
+# Local test captures and machine-specific files
+playtest/*.log
+playtest/*.txt
+playtest/*.png
+.DS_Store
+
+# Never commit credentials
+.env
+.env.*
+!.env.example
+
+# Native add-on binaries are restored by godot/tools/bootstrap_addons.sh.
+# Sources, metadata and licenses remain tracked.
+godot/addons/terrain_3d/bin/
+godot/addons/effekseer/bin/
+godot/addons/zylann.voxel/bin/
+godot/addons/effekseer/res/
+godot/addons/terrain_3d/csharp/
+godot/asset-src/**/*.blend1
+godot/asset-src/characters/kai-preview_*.png
