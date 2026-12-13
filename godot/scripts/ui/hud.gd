@@ -13,6 +13,9 @@ var _health: ProgressBar
 var _fury: ProgressBar
 var _health_label: Label
 var _fury_label: Label
+var _mana: ProgressBar
+var _mana_label: Label
+var _ascend_label: Label
 var _heals_label: Label
 var _slots: Array[Dictionary] = []
 var _slot_row: HBoxContainer
@@ -42,6 +45,7 @@ func _ready() -> void:
 	_build()
 	Events.health_changed.connect(_on_health)
 	Events.fury_changed.connect(_on_fury)
+	Events.mana_changed.connect(_on_mana)
 	Events.prompt_changed.connect(_on_prompt)
 	Events.toast.connect(_on_toast)
 	Events.hurt_flash.connect(_on_hurt)
@@ -78,8 +82,21 @@ func _build() -> void:
 	_fury.max_value = 100.0
 	_root.add_child(_fury)
 
+	_mana_label = _label("MANA", 14, Color(0.8, 0.68, 1.0))
+	_mana_label.position = Vector2(30, 96)
+	_root.add_child(_mana_label)
+	_mana = _bar(260, 12, MiracleDefs.ARCANE, Color(0.07, 0.05, 0.12))
+	_mana.position = Vector2(30, 112)
+	_mana.max_value = 100.0
+	_mana.value = 100.0
+	_root.add_child(_mana)
+
+	_ascend_label = _label("", 15, Color(1.0, 0.85, 0.5))
+	_ascend_label.position = Vector2(300, 72)
+	_root.add_child(_ascend_label)
+
 	_heals_label = _label("Heals: 3", 14, Color(0.85, 0.9, 0.85))
-	_heals_label.position = Vector2(30, 98)
+	_heals_label.position = Vector2(30, 132)
 	_root.add_child(_heals_label)
 
 	# miracle slots
@@ -260,7 +277,7 @@ func _build() -> void:
 	var gap2 := Control.new()
 	gap2.custom_minimum_size = Vector2(0, 18)
 	title_box.add_child(gap2)
-	var controls := _label("WASD move · Shift sprint/roll · LMB/RMB attack · Q guard · Tab lock-on · F interact\n1–4 Miracles · R heal · F2 boss · Tab (hold) claim ticket", 13, Color(0.7, 0.67, 0.58))
+	var controls := _label("WASD move · Shift sprint / Phase Step · LMB spellblade · RMB hold Ruin Blast · Q Ward\n1–4 Miracles · E Ascend (full Fury) · L / MMB lock-on · F interact · R heal · Tab claim ticket · F2 boss", 13, Color(0.7, 0.67, 0.58))
 	controls.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	title_box.add_child(controls)
 
@@ -435,7 +452,7 @@ func _process(_delta: float) -> void:
 			var total := float(data.get("cd", 1.0))
 			var ratio := clampf(remaining / maxf(total, 0.001), 0.0, 1.0)
 			cd.size.y = 64.0 * ratio
-			var affordable: bool = player.fury >= float(data.get("cost", 0.0)) or id == "outburst"
+			var affordable: bool = player.mana >= float(data.get("cost", 0.0)) or player.ascension > 0.0
 			name_label.modulate = Color(1, 1, 1, 1) if affordable else Color(1, 1, 1, 0.45)
 
 
@@ -459,6 +476,18 @@ func _on_fury(value: float, maximum: float) -> void:
 	_fury.max_value = maximum
 	_fury.value = value
 	_fury_label.text = "FURY  %d" % int(round(value))
+	if player != null and player.ascension > 0.0:
+		_ascend_label.text = "ASCENDED  %.1fs" % player.ascension
+	elif value >= maximum:
+		_ascend_label.text = "[%s] ASCEND" % Inputs.label("ascend")
+	else:
+		_ascend_label.text = ""
+
+
+func _on_mana(value: float, maximum: float) -> void:
+	_mana.max_value = maximum
+	_mana.value = value
+	_mana_label.text = "MANA  %d" % int(round(value))
 
 
 func _on_prompt(text: String) -> void:

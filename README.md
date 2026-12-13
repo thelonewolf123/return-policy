@@ -5,6 +5,7 @@ An original third-person anime action RPG in Godot 4.7. A summoned hero, a bored
 ## Current build (vertical slice foundation)
 
 - Original rigged hero **Kai** with a full locomotion/combat clip set.
+- **Magic-fighter combat**: Kai starts overpowered with Arcane Bolts, a charged Ruin Blast, Phase Step, a reflecting Ward, Arcane Marks that rupture, all four attack Miracles (Thunderclap, Stonefall, Black Sun, Meteor) and a Fury-fuelled Ascension.
 - **Terrain3D** full 1024 m Saint's Rest map with a procedural mountain ridge, instanced trees and grass.
 - **Jolt** physics and **Recast/Detour** navigation through Godot's built-in integrations.
 - Stone-golem boss, enemy AI pathing, shrines, village, abbey and arena.
@@ -41,13 +42,15 @@ Or open `godot/project.godot` in the editor and press F5.
 |---|---|
 | Move / look | WASD / mouse |
 | Sprint | Shift hold |
-| Dodge roll | Shift tap / Ctrl |
 | Jump | Space |
-| Light / heavy attack | LMB / RMB |
-| Guard / parry | Q |
+| Strike + Arcane Bolt (3-hit combo) | LMB |
+| Ruin Blast (hold to charge, release) | RMB |
+| Phase Step (dash through enemies) | Shift tap / Ctrl |
+| Ward / perfect Ward (reflects shots) | Q |
 | Heal | R |
 | Miracles | 1–4 |
-| Lock-on | LMB middle / L |
+| Ascension (at full Fury) | E |
+| Lock-on | MMB / L |
 | Interact | F |
 | Claim ticket | Tab |
 
@@ -65,7 +68,16 @@ godot --headless --path . --import
 bash godot/tools/run_tests.sh
 ```
 
-Checks compilation, Terrain3D heights, full-map Recast paths, Kai clips/sockets/triangle budget, Jolt grounding, crater deformation, VFX budget and native add-on availability.
+Checks compilation, Terrain3D heights, full-map Recast paths, Kai clips/sockets/triangle budget, Jolt grounding, crater deformation, VFX budget and native add-on availability. `test_combat` covers the magic kit: bolts, Marks and Rupture, Mana, Ruin Blast, each starting Miracle, reflected shots and Ascension.
+
+## Combat at a glance
+
+- **Mana** (blue bar) pays for bolts, Ruin Blast and Miracles, and refills fast on its own.
+- **Fury** (red bar) fills from hitting, getting hit, parries and Ruptures. At full Fury press **E** to **Ascend** for 10 s: a huge opening shockwave, free Mana, quartered cooldowns, piercing triple bolts and +50% damage.
+- Every spell adds **Arcane Marks**. Five marks **Rupture** the target for bonus damage that splashes onto the pack.
+- A **perfect Ward** (Q just before a hit) releases a nova and sends enemy shots back, much stronger. Holding Ward with Mana also reflects.
+- Shrines you clear now **empower** a Miracle you already own (+50% damage).
+- Enemies have more health than before, knights shrug off half of light damage, and the Thornwarden has 4200 HP with faster attacks, so the power still has something to push against.
 
 ## Export
 

@@ -6,6 +6,8 @@ signal player_damaged(amount: float, health: float, maximum: float)
 signal player_died
 signal player_healed
 signal fury_changed(value: float, maximum: float)
+signal mana_changed(value: float, maximum: float)
+signal ascension_changed(active: bool)
 signal health_changed(value: float, maximum: float)
 signal miracle_cast(miracle_id: String)
 signal miracle_unlocked(miracle_id: String)

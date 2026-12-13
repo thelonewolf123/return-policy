@@ -216,7 +216,7 @@ func _on_start(new_game: bool) -> void:
 	if new_game:
 		if _skip_intro:
 			player.input_locked = false
-			Events.toast.emit("CHAPTER I — SAINT'S REST")
+			Events.toast.emit("CHAPTER I — SAINT'S REST · every Miracle is yours")
 		else:
 			await _play_intro()
 	else:
@@ -243,7 +243,10 @@ func _play_intro() -> void:
 		{"speaker": "KAI", "color": Color(0.6, 0.82, 1.0),
 			"text": "I hadn't finished my sentence."},
 		{"speaker": "ASTRAEA", "color": Color(0.9, 0.76, 0.42),
-			"text": "Neither did the last forty-six. Follow the shrine light. Try not to die. The paperwork is dreadful."},
+			"text": "Neither did the last forty-six. Here is your starter Miracle. One. Singular."},
+		{"speaker": "", "text": "She stamps the form. The stamp is upside down. Every Miracle in the catalogue goes into you at once."},
+		{"speaker": "ASTRAEA", "color": Color(0.9, 0.76, 0.42),
+			"text": "...That was the whole catalogue. Do not tell accounting. Follow the shrine light. Try not to die."},
 		{"speaker": "", "text": "She is already gone. Somewhere ahead, a bell is ringing."},
 	])
 	await dialogue.finished
@@ -252,6 +255,8 @@ func _play_intro() -> void:
 	Game.save_game(player.global_position)
 	Events.toast.emit("CHAPTER I — SAINT'S REST")
 	await get_tree().create_timer(2.6).timeout
+	Events.toast.emit("LMB spellblade · hold RMB Ruin Blast · 1–4 Miracles · E Ascend at full Fury")
+	await get_tree().create_timer(3.2).timeout
 	Events.toast.emit("Follow the shrine light. Pell is just ahead.")
 	Audio.play_music("field")
 
@@ -317,8 +322,6 @@ func _boss_outro() -> void:
 
 func _on_boss_requested() -> void:
 	Game.reset()
-	Game.unlock_miracle("thunderclap")
-	Game.unlock_miracle("stonefall")
 	_sync_shrines()
 	_title_orbit = false
 	_started = true
@@ -389,9 +392,8 @@ func _unhandled_input(event: InputEvent) -> void:
 		_on_boss_requested()
 		get_viewport().set_input_as_handled()
 	elif event.is_action_pressed("dev_grant"):
-		Game.unlock_miracle("thunderclap")
-		Game.unlock_miracle("stonefall")
-		Events.toast.emit("Miracles granted.")
+		player.add_fury(Player.MAX_FURY)
+		Events.toast.emit("Fury filled. Press E to Ascend.")
 		get_viewport().set_input_as_handled()
 
 

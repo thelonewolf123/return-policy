@@ -216,36 +216,38 @@ There is no grinding loop. Enemy respawns exist only to keep travel dangerous, n
 
 ### 5.1 Core verbs
 
+Kai is a magic fighter who arrives already overpowered: the goddess handed him the whole catalogue by mistake. Every verb casts something.
+
 | Verb | Input (KBM / pad) | Notes |
 |---|---|---|
-| Sprint | Shift hold / L3 | No stamina bar |
+| Sprint | Shift hold / B hold | No stamina bar |
 | Jump | Space / A | Combat hop, not platforming |
-| Dodge-roll | Ctrl or Shift-tap / B | i-frames, small Fury gain on perfect dodge |
-| Light attack | LMB / X | 3-hit combo, cancellable into dodge |
-| Heavy attack | RMB / Y | Slower, breaks guard, builds Fury on hit |
-| Guard | Q hold / LB | Reduces damage, drains a small guard meter |
-| Parry | Q tap on impact / LB tap | Big Fury gain, opens boss posture |
-| Lock-on | MMB / R3 | Toggle, with soft target switching |
-| Miracle 1–4 | 1–4 / D-pad | Costs Fury |
+| Phase Step | Ctrl or Shift-tap / B | Short blink-dash with i-frames. Cuts enemies it passes through and leaves a rift that detonates behind him. Cancels attacks |
+| Strike + Arcane Bolt | LMB / X | 3-hit combo; every swing also fires a homing bolt, the third fires three |
+| Ruin Blast | RMB hold / Y hold | Charge up to 0.9 s, release a piercing orb that explodes (45–150 damage). Falls back to a sword heavy when out of Mana |
+| Ward | Q hold / LB | Cuts damage by 85% while Mana pays, reflects shots for a little Mana |
+| Perfect Ward | Q tap on impact / LB tap | Nova around Kai, big Fury gain, reflects shots at 2.5x damage, opens boss posture |
+| Lock-on | MMB / R3 | Toggle, with soft target switching; spells aim at the target |
+| Miracle 1–4 | 1–4 / D-pad | Costs Mana, each on its own cooldown |
+| Ascension | E / L3 | Needs full Fury |
 | Heal | R / RB | Three charges, refill at shrines |
 | Interact | F / X | Talk, attune, pick up |
 
-### 5.2 Fury
+**Starting kit** (owned and equipped from the first second): Thunderclap (strike with chain lightning to three more enemies), Stonefall (wall that launches what it lands on), Black Sun (pulls a pack together for 1.4 s, then detonates), Meteor (telegraphed rock, 240 damage, large crater).
 
-Fury is the only resource. It has no passive regeneration.
+**Arcane Marks.** Every spell marks what it hits. Five marks Rupture the target: 60 bonus damage plus half of that splashed onto neighbours. Spreading cheap bolts across a pack sets up chain detonations.
 
-**Gain Fury by:**
-- Taking damage (the bigger the hit, the more Fury — he is *insulted*)
-- Landing a parry (largest single gain)
-- Perfect-dodging
-- Being interrupted mid-cast
-- Hearing a boss taunt (small trickle)
+### 5.2 Mana, Fury and Ascension
 
-**Spend Fury on:** Miracles, and a universal **Outburst** (a short, free-form shockwave that costs all remaining Fury and scales with it).
+**Mana** is the casting resource. It regenerates quickly (30 per second out of 100), so the pace stays high and the limit is cooldowns and positioning, not waiting.
 
-The design intent: the player who is losing is the player who is most dangerous. Comebacks are the fantasy. A no-hit run is possible but requires deliberate Fury management, because you cannot cast anything if you never get hit and never parry.
+**Fury** has no passive regeneration. It fills from landing hits, taking damage (he is *insulted*), parries, Ruptures and reflected shots.
 
-This is the mechanical expression of the character: **he gets stronger the more the world annoys him.**
+**Ascension** spends a full Fury bar: a huge shockwave (the old Outburst), then ten seconds of free Mana, cooldowns that tick four times as fast, piercing triple bolts and +50% damage. Fury drains as the timer.
+
+The design intent: Kai is busted from the start, and the game is about how loudly he wins. Enemies keep up through numbers, armour (knights take half damage from light hits), stagger-free bosses with more health, and faster boss phases. Shrines no longer hand out new spells; clearing one empowers a Miracle he already has (+50% damage).
+
+This is still the mechanical expression of the character: **he gets stronger the more the world annoys him.**
 
 ### 5.3 Grudges
 
@@ -325,11 +327,12 @@ No floating damage numbers by default. Damage is communicated by hit-stop, sound
 | Action | Keyboard / mouse | Xbox | PlayStation |
 |---|---|---|---|
 | Move / look | WASD / mouse | L-stick / R-stick | L-stick / R-stick |
-| Sprint | Shift | L3 | L3 |
+| Sprint | Shift hold | B hold | ○ hold |
 | Jump | Space | A | ✕ |
-| Dodge-roll | Ctrl | B | ○ |
-| Light / heavy | LMB / RMB | X / Y | □ / △ |
-| Guard / parry | Q | LB | L1 |
+| Phase Step | Ctrl | B | ○ |
+| Strike / Ruin Blast | LMB / RMB (hold) | X / Y | □ / △ |
+| Ward / perfect Ward | Q | LB | L1 |
+| Ascension | E | L3 | L3 |
 | Miracle 1–4 | 1–4 | D-pad | D-pad |
 | Heal | R | RB | R1 |
 | Lock-on | MMB | R3 | R3 |

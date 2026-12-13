@@ -1,13 +1,15 @@
 class_name Enemy
 extends CharacterBody3D
 ## Three archetypes: imp (grunt), spitter (ranged), knight (brute/elite).
+## Magic-fighter reactions: heavy spells stun, launchers throw enemies into the
+## air, Black Sun pulls them, and knights shrug off half of a light bolt.
 
 const KINDS := {
-	"imp": {"hp": 62.0, "damage": 8.0, "speed": 4.6, "range": 2.1, "cd": 1.5,
+	"imp": {"hp": 95.0, "damage": 8.0, "speed": 4.6, "range": 2.1, "cd": 1.5,
 		"windup": 0.42, "color": Color(0.42, 0.32, 0.18), "accent": Color(0.6, 0.42, 0.2), "scale": 0.85},
-	"spitter": {"hp": 46.0, "damage": 7.0, "speed": 3.4, "range": 13.0, "cd": 2.3,
+	"spitter": {"hp": 75.0, "damage": 7.0, "speed": 3.4, "range": 13.0, "cd": 2.3,
 		"windup": 0.55, "color": Color(0.26, 0.42, 0.24), "accent": Color(0.55, 0.8, 0.35), "scale": 0.9},
-	"knight": {"hp": 160.0, "damage": 16.0, "speed": 3.1, "range": 2.9, "cd": 2.4,
+	"knight": {"hp": 340.0, "damage": 16.0, "speed": 3.1, "range": 2.9, "cd": 2.4,
 		"windup": 0.7, "color": Color(0.24, 0.2, 0.18), "accent": Color(0.9, 0.35, 0.15), "scale": 1.25},
 }
 
@@ -20,6 +22,8 @@ var attack_range := 2.1
 var attack_cd := 1.5
 var windup := 0.42
 var hit_radius := 0.8
+## Fraction of light (non-heavy) damage a warded enemy ignores.
+var armor := 0.0
 
 var dead := false
 var model: Node3D
@@ -37,6 +41,7 @@ var _flash: MeshInstance3D
 var _nav_agent: NavigationAgent3D
 var _nav_timer := 0.0
 var _nav_target := Vector3.ZERO
+var _stun := 0.0
 
 
 func configure(kind_id: String) -> void:
@@ -51,6 +56,7 @@ func configure(kind_id: String) -> void:
 	windup = float(d["windup"])
 	_base_scale = float(d["scale"])
 	hit_radius = 0.8 * _base_scale
+	armor = 0.5 if kind == "knight" else 0.0
 	if _built:
 		_build()
 		hp = max_hp
@@ -72,6 +78,7 @@ func _ready() -> void:
 		windup = float(d["windup"])
 		_base_scale = float(d["scale"])
 		hit_radius = 0.8 * _base_scale
+		armor = 0.5 if kind == "knight" else 0.0
 		_build()
 	_home = global_position
 	_player = get_tree().get_first_node_in_group("player") as Player
@@ -120,7 +127,7 @@ func is_dead() -> bool:
 
 
 func in_combat() -> bool:
-	return not dead and _state in ["chase", "windup", "recover", "hurt"]
+	return not dead and _state in ["chase", "windup", "recover", "hurt", "stunned"]
 
 
 func _physics_process(delta: float) -> void:
@@ -137,7 +144,7 @@ func _physics_process(delta: float) -> void:
 
 	if not is_on_floor():
 		velocity.y -= 30.0 * delta
-	else:
+	elif velocity.y <= 0.0:
 		velocity.y = 0.0
 
 	match _state:
@@ -182,6 +189,13 @@ func _physics_process(delta: float) -> void:
 		"hurt":
 			_brake(delta)
 			if _timer > 0.16:
+				_state = "chase"
+				_timer = 0.0
+		"stunned":
+			# Launched, pulled or blasted: no control until it lands and recovers.
+			velocity.x = move_toward(velocity.x, 0.0, 7.0 * delta)
+			velocity.z = move_toward(velocity.z, 0.0, 7.0 * delta)
+			if _timer > _stun and is_on_floor():
 				_state = "chase"
 				_timer = 0.0
 
@@ -290,13 +304,26 @@ func _do_attack() -> void:
 		Vfx.sparks(get_parent(), global_position + Vector3.UP * 0.8, Color(0.8, 0.6, 0.3), 6, 4.0, 0.07, 0.3)
 
 
-func take_hit(amount: float, from: Vector3 = Vector3.ZERO, heavy: bool = false, _launch: float = 0.0) -> void:
+func take_hit(amount: float, from: Vector3 = Vector3.ZERO, heavy: bool = false, launch: float = 0.0) -> void:
 	if dead:
 		return
+	if not heavy:
+		amount *= 1.0 - armor
 	hp -= amount
-	_state = "hurt"
-	_timer = 0.0
-	velocity += (global_position - from).normalized() * (3.0 if not heavy else 5.0)
+	_clear_telegraph()
+	var away := global_position - from
+	away.y = 0.0
+	away = away.normalized() if away.length() > 0.01 else Vector3.ZERO
+	if launch > 0.0:
+		_stun_for(0.5 + launch * 0.08)
+		velocity = away * (3.0 + launch) + Vector3.UP * (4.0 + launch * 2.2)
+	elif heavy:
+		_stun_for(0.45)
+		velocity += away * 5.0
+	elif _state != "stunned":
+		_state = "hurt"
+		_timer = 0.0
+		velocity += away * 3.0
 	if _flash != null:
 		_flash.visible = true
 		var tw := _flash.create_tween()
@@ -305,6 +332,33 @@ func take_hit(amount: float, from: Vector3 = Vector3.ZERO, heavy: bool = false, 
 	Audio.play("enemy_hit", global_position, 0.12)
 	if hp <= 0.0:
 		_die()
+
+
+## Black Sun drags enemies toward its centre while it lasts.
+func pull(center: Vector3, strength: float = 1.0) -> void:
+	if dead:
+		return
+	var to := center - global_position
+	to.y = 0.0
+	_stun_for(0.25)
+	var dist := to.length()
+	if dist > 0.4:
+		var spd := clampf(dist * 2.6, 2.0, 14.0) * strength
+		velocity.x = to.x / dist * spd
+		velocity.z = to.z / dist * spd
+
+
+func _stun_for(seconds: float) -> void:
+	if _state != "stunned" or _stun - _timer < seconds:
+		_stun = seconds
+		_timer = 0.0
+	_state = "stunned"
+
+
+func _clear_telegraph() -> void:
+	if _telegraph != null and is_instance_valid(_telegraph):
+		_telegraph.queue_free()
+	_telegraph = null
 
 
 func _die() -> void:
@@ -327,7 +381,7 @@ func _die() -> void:
 func _animate(_delta: float) -> void:
 	if _anim == null or dead:
 		return
-	if _state == "windup" or _state == "recover" or _state == "hurt":
+	if _state == "windup" or _state == "recover" or _state == "hurt" or _state == "stunned":
 		return
 	var sp := Vector2(velocity.x, velocity.z).length()
 	if kind == "spitter":

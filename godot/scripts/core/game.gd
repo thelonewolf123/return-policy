@@ -2,7 +2,8 @@ extends Node
 ## Run state, save/load, and the two global feel knobs (hit-stop and shake).
 
 const SAVE_PATH := "user://return_policy_save.json"
-const SAVE_VERSION := 1
+## v2: magic-fighter rework (full starting kit, empowered Miracles).
+const SAVE_VERSION := 2
 
 var state := {}
 var _hitstop := false
@@ -25,8 +26,9 @@ func reset() -> void:
 		"health": 100.0,
 		"heals": 3,
 		"shrines": [],
-		"miracles": ["outburst"],
-		"loadout": ["outburst", "", "", ""],
+		"miracles": (MiracleDefs.STARTING_KIT as Array).duplicate() + ["outburst"],
+		"loadout": (MiracleDefs.STARTING_KIT as Array).duplicate(),
+		"empowered": [],
 		"grudges": [],
 		"flags": {},
 		"position": [0.0, 0.0, 60.0],
@@ -53,6 +55,21 @@ func unlock_miracle(id: String) -> bool:
 	Events.miracle_unlocked.emit(id)
 	save_game()
 	return true
+
+
+## Shrines no longer hand out Miracles Kai already has; they empower them.
+func empower_miracle(id: String) -> bool:
+	var list: Array = state.get("empowered", [])
+	if list.has(id):
+		return false
+	list.append(id)
+	state["empowered"] = list
+	save_game()
+	return true
+
+
+func is_empowered(id: String) -> bool:
+	return (state.get("empowered", []) as Array).has(id)
 
 
 func attune_shrine(id: String) -> bool:

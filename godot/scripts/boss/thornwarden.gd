@@ -7,7 +7,8 @@ enum S { DORMANT, INTRO, IDLE, CHARGE_WINDUP, CHARGE, SWEEP_WINDUP, SWEEP,
 	VOLLEY_WINDUP, VOLLEY, ROOTS_WINDUP, ROOTS, STOMP_WINDUP, STOMP,
 	PHASE_BREAK, STAGGER, DEAD }
 
-const MAX_HP := 1500.0
+## Sized for a hero who arrives with every Miracle unlocked.
+const MAX_HP := 4200.0
 const PHASE_2_AT := 0.66
 const PHASE_3_AT := 0.33
 const ARENA_CENTER := Vector3(0, 0, -190)
@@ -274,7 +275,8 @@ func _face_player(delta: float, rate: float) -> void:
 func _enter_idle(cd: float) -> void:
 	state = S.IDLE
 	state_time = 0.0
-	_attack_cd = cd
+	# Later phases press harder so an overpowered Kai still has to move.
+	_attack_cd = cd * (1.0 if phase == 1 else (0.8 if phase == 2 else 0.62))
 
 
 func _state_idle(delta: float) -> void:
@@ -510,7 +512,8 @@ func take_hit(amount: float, from: Vector3 = Vector3.ZERO, heavy: bool = false, 
 		return
 	var mult := 1.6 if state == S.STAGGER else 1.0
 	hp = maxf(0.0, hp - amount * mult)
-	posture += amount * (1.9 if heavy else 0.55)
+	# Spells hit hard and often; cap each hit so stagger stays an earned window.
+	posture += minf(amount, 45.0) * (1.2 if heavy else 0.45)
 	Events.boss_health_changed.emit(hp, MAX_HP, phase)
 	Audio.play("boss_hit", global_position, 0.12)
 	Game.shake(0.35 if not heavy else 0.7)
