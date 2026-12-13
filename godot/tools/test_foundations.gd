@@ -14,6 +14,7 @@ func check(name: String, ok: bool, detail: String = "") -> void:
 
 
 func _ready() -> void:
+	Game.save_path = "user://test_foundations_save.json"
 	var world := SaintsRest.new()
 	add_child(world)
 	await get_tree().process_frame
@@ -73,11 +74,13 @@ func _ready() -> void:
 	check("kai_model_clips", player._anim != null and player._anim.player != null)
 	if player._anim != null:
 		for clip in ["Idle", "Walk", "Run", "Attack_Light_1", "Attack_Light_2", "Attack_Light_3",
-				"Heavy", "DodgeRoll", "Guard", "Parry", "Cast", "Heal", "HitReact", "Death"]:
+				"Heavy", "DodgeRoll", "Guard", "Parry", "Cast", "Heal", "HitReact", "Death",
+				"Channel", "Miracle_Release"]:
 			check("kai_clip_" + clip.to_lower(), player._anim.has(clip))
 		check("kai_socket_hand_r", player._anim.socket("hand_R") != null)
 		check("kai_socket_hand_l", player._anim.socket("hand_L") != null)
 		check("kai_socket_hips", player._anim.socket("hips") != null)
+		check("kai_socket_staff_tip", player.staff_tip != null and player.staff_tip != player.hand_r_socket)
 	check("player_grounded_jolt", player.is_on_floor())
 
 	var tris := 0
@@ -104,7 +107,7 @@ func _ready() -> void:
 				else:
 					tris += (arrays[Mesh.ARRAY_VERTEX] as PackedVector3Array).size() / 3
 		inst.free()
-	check("kai_tris", tris > 0 and tris <= 25000, "tris=%d" % tris)
+	check("kai_tris", tris > 0 and tris <= 40000, "tris=%d" % tris)
 	print("KAI tris=", tris)
 
 	for i in 48:

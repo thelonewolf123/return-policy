@@ -24,6 +24,8 @@ var _age := 0.0
 var _hit := []
 var _done := false
 var _mesh: MeshInstance3D
+var _trail: RibbonTrail
+var _wobble := randf() * TAU
 
 
 func setup(from: Vector3, dir: Vector3, speed: float, dmg: float, c: Color, owner_node: Node = null) -> void:
@@ -38,17 +40,25 @@ func setup(from: Vector3, dir: Vector3, speed: float, dmg: float, c: Color, owne
 
 
 func _ready() -> void:
-	_mesh = MeshKit.sphere(size, color, Vector3.ZERO, 6, 4.0)
+	# Hot white core inside a coloured glow shell, plus a ribbon trail.
+	_mesh = MeshKit.sphere(size * 0.55, Color(1, 1, 1).lerp(color, 0.25), Vector3.ZERO, 8, 6.0)
 	add_child(_mesh)
-	var tail := MeshKit.cone(size * 0.8, size * 4.0, color, Vector3(0, 0, size * 2.0), 5, 2.5)
-	tail.rotation.x = PI * 0.5
-	add_child(tail)
-	if explode_radius > 0.0:
-		var light := OmniLight3D.new()
-		light.light_color = color
-		light.light_energy = 2.0
-		light.omni_range = 4.0 + explode_radius
-		add_child(light)
+	var shell := MeshKit.sphere(size, color, Vector3.ZERO, 10, 3.0)
+	shell.material_override = MeshKit.mat(color, 3.0, 0.45, true)
+	add_child(shell)
+	var light := OmniLight3D.new()
+	light.light_color = color
+	light.light_energy = 2.4 if explode_radius > 0.0 else 1.2
+	light.omni_range = (4.0 + explode_radius) if explode_radius > 0.0 else 3.5
+	add_child(light)
+	_trail = RibbonTrail.new()
+	_trail.target = self
+	_trail.color = color
+	_trail.width = size * 0.9
+	_trail.length = 0.18 if explode_radius <= 0.0 else 0.3
+	_trail.auto_free = true
+	# A sibling, so the tail can fade out after the bolt itself is gone.
+	get_parent().add_child.call_deferred(_trail)
 	_face_velocity()
 
 
@@ -69,6 +79,9 @@ func _physics_process(delta: float) -> void:
 		var hit := space.intersect_ray(q)
 		if not hit.is_empty():
 			global_position = hit["position"]
+			if explode_radius <= 0.0:
+				# Even a small bolt leaves its mark on whatever it struck.
+				SpellHit.world_impact(get_tree(), global_position, 0.7, damage * 0.6, false, true)
 			_finish(global_position)
 			return
 	global_position = to
@@ -142,8 +155,12 @@ func _finish(at: Vector3, explode: bool = true) -> void:
 			launch, marks, source)
 		Vfx.shockwave(self, at, explode_radius, color, 0.45)
 		Vfx.burst(self, at + Vector3.UP * 0.4, color, 22, explode_radius * 1.6, 0.13, 0.55)
+		Vfx.flash(at + Vector3.UP * 1.0, color.lerp(Color.WHITE, 0.4), 6.0, explode_radius * 3.0, 0.35)
 		Audio.play("explosion", at, 0.1)
 		Game.shake(0.35 + explode_radius * 0.08)
-	elif not explode or _hit.is_empty():
-		Vfx.sparks(self, at, color, 6, 4.0, 0.07, 0.25)
+		Game.hit_stop(0.05)
+	else:
+		Vfx.sparks(self, at, color, 8, 4.5, 0.07, 0.3)
+		Vfx.flash(at, color, 2.0, 4.0, 0.15)
+		Audio.play("spell_impact", at, 0.15)
 	queue_free()

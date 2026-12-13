@@ -148,7 +148,41 @@ func _to_wav_stereo(left: PackedFloat32Array, right: PackedFloat32Array, loop: b
 func _build_sfx() -> void:
 	_sfx["hit"] = _to_wav(_tone(0.12, 260.0, 90.0, "saw", 0.45, 0.004, 0.0, 0.8))
 	_sfx["heavy"] = _to_wav(_tone(0.24, 160.0, 45.0, "saw", 0.6, 0.005, 0.0, 0.9))
-	_sfx["sword"] = _to_wav(_tone(0.16, 700.0, 220.0, "noise", 1.0, 0.004, 0.0, 0.55))
+	# Kai is a mage: no blade sounds. Staff whooshes, casts and the void hum.
+	_sfx["claw"] = _to_wav(_tone(0.14, 520.0, 180.0, "noise", 0.9, 0.004, 0.0, 0.45))
+	_sfx["staff_whoosh"] = _to_wav(_mix_pair(
+		_tone(0.26, 380.0, 1500.0, "noise", 1.0, 0.06, 0.0, 0.32, 2.2),
+		_tone(0.26, 220.0, 520.0, "sin", 0.0, 0.05, 0.0, 0.16, 2.0)))
+	_sfx["cast"] = _to_wav(_mix_pair(
+		_tone(0.34, 640.0, 1280.0, "sin", 0.0, 0.006, 0.0, 0.32, 2.4),
+		_mix_pair(_tone(0.30, 960.0, 1920.0, "tri", 0.0, 0.01, 0.0, 0.16, 2.6),
+			_tone(0.22, 2400.0, 900.0, "noise", 1.0, 0.004, 0.0, 0.16, 2.0))))
+	_sfx["cast_big"] = _to_wav(_mix_pair(
+		_tone(0.9, 110.0, 55.0, "saw", 0.2, 0.02, 0.0, 0.55, 1.6),
+		_mix_pair(_tone(0.7, 520.0, 1560.0, "sin", 0.0, 0.01, 0.0, 0.3, 2.0),
+			_tone(0.5, 3000.0, 600.0, "noise", 1.0, 0.003, 0.0, 0.3, 2.2))))
+	_sfx["charge"] = _to_wav(_mix_pair(
+		_tone(1.4, 90.0, 260.0, "saw", 0.25, 0.4, 0.0, 0.42, 0.6),
+		_tone(1.4, 300.0, 1200.0, "sin", 0.0, 0.5, 0.0, 0.2, 0.5)))
+	_sfx["select"] = _to_wav(_mix_pair(
+		_tone(0.12, 880.0, 1320.0, "sin", 0.0, 0.003, 0.0, 0.32, 2.0),
+		_tone(0.16, 1320.0, 1760.0, "tri", 0.0, 0.02, 0.0, 0.14, 2.0)))
+	_sfx["spell_impact"] = _to_wav(_mix_pair(
+		_tone(0.22, 420.0, 120.0, "tri", 0.2, 0.002, 0.0, 0.5, 2.0),
+		_tone(0.18, 2600.0, 700.0, "noise", 1.0, 0.002, 0.0, 0.3, 2.4)))
+	_sfx["void"] = _to_wav(_mix_pair(
+		_tone(2.6, 48.0, 34.0, "saw", 0.35, 0.5, 0.0, 0.8, 0.7),
+		_mix_pair(_tone(2.6, 72.0, 51.0, "sin", 0.0, 0.6, 0.0, 0.6, 0.8),
+			_tone(2.6, 900.0, 300.0, "noise", 1.0, 0.8, 0.0, 0.22, 0.9))))
+	_sfx["collapse"] = _to_wav(_mix_pair(
+		_tone(1.6, 160.0, 24.0, "saw", 0.6, 0.01, 0.0, 1.0, 1.2),
+		_tone(1.2, 1800.0, 200.0, "noise", 1.0, 0.002, 0.0, 0.6, 1.8)))
+	_sfx["crumble"] = _to_wav(_mix_pair(
+		_tone(0.8, 140.0, 50.0, "noise", 0.85, 0.01, 0.0, 0.7, 1.4),
+		_tone(0.5, 90.0, 45.0, "sin", 0.1, 0.01, 0.0, 0.5, 1.6)))
+	_sfx["timber"] = _to_wav(_mix_pair(
+		_tone(0.9, 240.0, 70.0, "noise", 0.7, 0.03, 0.0, 0.55, 1.2),
+		_tone(0.4, 600.0, 160.0, "saw", 0.5, 0.005, 0.0, 0.3, 2.0)))
 	_sfx["parry"] = _to_wav(_mix_pair(
 		_tone(0.22, 1750.0, 1400.0, "sin", 0.0, 0.002, 0.0, 0.8),
 		_tone(0.18, 2600.0, 2200.0, "sin", 0.05, 0.002, 0.0, 0.4)))

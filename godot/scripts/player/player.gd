@@ -1,22 +1,35 @@
 class_name Player
 extends CharacterBody3D
-## Kai, magic fighter. Movement, spellblade combat, Mana, Fury and Ascension.
+## Kai, the summoned magician. Movement, staff spellcasting, Mana, Fury and
+## Ascension.
 ##
+## Controls (magician scheme):
+## - 1-4 only SELECT the active Miracle slot (HUD highlights it).
+## - Left click casts the selected Miracle. While it is recovering or Mana is
+##   short, left click falls back to the staff spell combo (three strikes that
+##   each throw seeking Arcane Bolts), so combat never stalls.
+## - Right click (hold) channels Ruin Blast, released as a charged orb.
+## - Black Sun is a charged Miracle: casting starts a 1.4 s channel; a dash
+##   cancels it for free.
+## Every spell leaves the staff tip (`staff_tip` socket, hand as fallback).
 ## Kai arrives overpowered on purpose: every Miracle is unlocked from the first
-## second, Mana refills fast, and Fury charges Ascension instead of gating
-## spells. Enemies stay dangerous through numbers, armour and the boss's tempo.
+## second, Mana refills fast, and Fury charges Ascension.
 
-const MOVE_SPEED := 7.4
-const SPRINT_SPEED := 10.8
-const GUARD_SPEED := 3.0
-const ATTACK_SPEED := 2.6
-const ACCEL_GROUND := 52.0
-const ACCEL_AIR := 16.0
-const FRICTION := 46.0
+const MOVE_SPEED := 5.6
+const SPRINT_SPEED := 8.4
+const GUARD_SPEED := 2.6
+const ATTACK_SPEED := 3.0
+const ACCEL_GROUND := 40.0
+const ACCEL_AIR := 14.0
+const FRICTION := 40.0
 const GRAVITY := 30.0
-const JUMP_VELOCITY := 9.6
+const JUMP_VELOCITY := 9.2
 const COYOTE := 0.12
 const JUMP_BUFFER := 0.12
+## Ground speeds the Walk / Run clips were authored for (anti foot-slide).
+const WALK_CLIP_SPEED := 1.6
+const RUN_CLIP_SPEED := 5.4
+const RUN_THRESHOLD := 3.0
 
 const MAX_HEALTH := 100.0
 const MAX_FURY := 100.0
@@ -24,7 +37,7 @@ const MAX_MANA := 100.0
 const MANA_REGEN := 30.0
 # Phase Step: the dodge is a short-range blink that leaves a detonating rift.
 const ROLL_TIME := 0.2
-const ROLL_SPEED := 32.0
+const ROLL_SPEED := 30.0
 const ROLL_COOLDOWN := 0.45
 const ROLL_IFRAMES := 0.32
 const PHASE_DAMAGE := 35.0
@@ -42,19 +55,25 @@ const ASCENSION_TIME := 10.0
 const ASCENSION_RADIUS := 9.0
 const ASCENSION_DAMAGE := 130.0
 
-const LIGHT_DAMAGE := [18.0, 18.0, 26.0]
-const LIGHT_TIME := [0.24, 0.24, 0.34]
-const HEAVY_DAMAGE := 36.0
-const HEAVY_TIME := 0.68
-const LIGHT_RANGE := 2.6
-const HEAVY_RANGE := 3.0
-const LIGHT_ARC := 110.0
-const HEAVY_ARC := 80.0
+## Staff spell combo: clip lengths drive the timing; damage is in the bolts.
+const LIGHT_CLIPS := ["Attack_Light_1", "Attack_Light_2", "Attack_Light_3"]
+const LIGHT_TIME := [0.43, 0.40, 0.50]
+const LIGHT_STRIKE := 0.42
+## A mage is no swordsman: point-blank staff knocks only.
+const KNOCK_DAMAGE := 6.0
+const KNOCK_RANGE := 1.5
+const KNOCK_ARC := 100.0
+const SLAM_DAMAGE := 14.0
+const SLAM_RADIUS := 2.4
+const HEAVY_TIME := 0.9
+const ATTACK_BUFFER := 0.22
+const SUN_CHARGE_TIME := 1.4
 
 
 var camera_rig: CameraRig = null
 var ground_anchor: Node = null
 var hand_r_socket: BoneAttachment3D = null
+var staff_tip: Node3D = null
 var _anim: AnimatedModel
 var model: Node3D
 
@@ -83,16 +102,31 @@ var attack_hit_pending := false
 var combo := 0
 var last_light := -10.0
 var _hit_this_swing := []
+var _attack_buffer := 0.0
 
 var cooldowns := {"thunderclap": 0.0, "stonefall": 0.0, "black_sun": 0.0, "meteor": 0.0, "outburst": 0.0}
+## The Miracle slot (0-3) left click casts. Keys 1-4 change it.
+var selected_slot := 0
 
 var charging := false
 var charge := 0.0
+var sun_charging := false
+var sun_charge := 0.0
+var _sun_slot := 2
 var _charge_orb: MeshInstance3D = null
+var _sun_orb: Node3D = null
 var _ward: MeshInstance3D = null
 var _aura: OmniLight3D = null
+var _staff_light: OmniLight3D = null
+var _rune: RuneCircle = null
+var _trail: RibbonTrail = null
+var _trail_time := 0.0
 var _aura_tick := 0.0
 var _phase_hits := []
+var _anim_lock := 0.0
+var _stuck_time := 0.0
+var _prev_yaw := 0.0
+var _sunlight: DirectionalLight3D = null
 
 var _coyote := 0.0
 var _jump_buffer := 0.0
@@ -120,15 +154,17 @@ func _ready() -> void:
 
 func _build_collision() -> void:
 	var shape := CapsuleShape3D.new()
-	shape.radius = 0.38
+	shape.radius = 0.36
 	shape.height = 1.8
 	var col := CollisionShape3D.new()
 	col.name = "Collision"
 	col.shape = shape
 	col.position = Vector3(0, 0.9, 0)
 	add_child(col)
-	floor_snap_length = 0.4
+	floor_snap_length = 0.5
 	floor_max_angle = deg_to_rad(52.0)
+	floor_stop_on_slope = true
+	floor_block_on_wall = false
 	safe_margin = 0.02
 
 
@@ -139,10 +175,17 @@ func _build_model() -> void:
 	_anim = AnimatedModel.new()
 	_anim.name = "Rig"
 	model.add_child(_anim)
-	_anim.setup("res://assets/models/characters/kai.glb", 1.72, {}, true, PI)
+	# Realistic PBR look: no toon ramp or ink outline on the hero.
+	_anim.setup("res://assets/models/characters/kai.glb", 1.80, {}, false, PI)
 	hand_r_socket = _anim.socket("hand_R")
 	_anim.socket("hand_L")
 	_anim.socket("hips")
+	var tip: Node = null
+	if _anim.instance != null:
+		var skel := ModelKit.find_skeleton(_anim.instance)
+		if skel != null and skel.find_bone("staff_tip") >= 0:
+			tip = _anim.socket("staff_tip")
+	staff_tip = tip as Node3D if tip != null else hand_r_socket
 
 
 func _build_spell_fx() -> void:
@@ -165,6 +208,30 @@ func _build_spell_fx() -> void:
 	_aura.omni_range = 7.0
 	_aura.position = Vector3(0, 1.2, 0)
 	add_child(_aura)
+	# Staff-tip glow, flared by every cast.
+	_staff_light = OmniLight3D.new()
+	_staff_light.light_color = MiracleDefs.ARCANE
+	_staff_light.light_energy = 0.0
+	_staff_light.omni_range = 4.5
+	_staff_light.shadow_enabled = false
+	if staff_tip != null:
+		staff_tip.add_child(_staff_light)
+	else:
+		_staff_light.position = Vector3(0.3, 1.5, -0.4)
+		add_child(_staff_light)
+	# Runic circle under the feet while channelling.
+	_rune = RuneCircle.new()
+	_rune.radius = 1.4
+	_rune.position = Vector3(0, 0.05, 0)
+	add_child(_rune)
+	# Glowing ribbon from the staff tip during attacks and casts.
+	_trail = RibbonTrail.new()
+	_trail.target = staff_tip if staff_tip != null else self
+	_trail.color = MiracleDefs.ARCANE
+	_trail.width = 0.13
+	_trail.length = 0.24
+	_trail.emitting = false
+	add_child(_trail)
 
 
 func _physics_process(delta: float) -> void:
@@ -178,7 +245,7 @@ func _physics_process(delta: float) -> void:
 		velocity.z = move_toward(velocity.z, 0.0, FRICTION * delta)
 		_apply_gravity(delta)
 		move_and_slide()
-		_animate(delta, 0.0)
+		_animate(delta)
 		return
 
 	var wish := _wish_dir()
@@ -186,7 +253,7 @@ func _physics_process(delta: float) -> void:
 	if rolling > 0.0:
 		velocity.x = roll_dir.x * ROLL_SPEED
 		velocity.z = roll_dir.z * ROLL_SPEED
-	elif guarding or charging:
+	elif guarding or charging or sun_charging:
 		speed = GUARD_SPEED
 		_move_horizontal(wish, speed, delta)
 	elif attacking > 0:
@@ -203,6 +270,7 @@ func _physics_process(delta: float) -> void:
 			Audio.play("step", global_position, 0.2)
 	_apply_gravity(delta)
 	move_and_slide()
+	_check_stuck(wish, delta)
 
 	_face_and_animate(wish, delta)
 	_update_interaction()
@@ -216,6 +284,8 @@ func _tick(delta: float) -> void:
 	roll_cool = maxf(0.0, roll_cool - delta)
 	parry_cool = maxf(0.0, parry_cool - delta)
 	parry_window = maxf(0.0, parry_window - delta)
+	_anim_lock = maxf(0.0, _anim_lock - delta)
+	_attack_buffer = maxf(0.0, _attack_buffer - delta)
 	_coyote = maxf(0.0, _coyote - delta) if not is_on_floor() else COYOTE
 	_jump_buffer = maxf(0.0, _jump_buffer - delta)
 	if Input.is_action_just_pressed("jump"):
@@ -225,7 +295,8 @@ func _tick(delta: float) -> void:
 	if Input.is_action_just_pressed("guard") and not input_locked:
 		parry_window = PARRY_WINDOW
 		parry_cool = PARRY_COOLDOWN
-	guarding = Inputs.pressed("guard") and attacking == 0 and rolling <= 0.0 and not charging and not dead
+	guarding = Inputs.pressed("guard") and attacking == 0 and rolling <= 0.0 and not charging \
+		and not sun_charging and not dead
 	if _ward != null:
 		_ward.visible = guarding and mana > 0.0
 	if rolling > 0.0:
@@ -234,12 +305,21 @@ func _tick(delta: float) -> void:
 	_tick_ascension(delta)
 	if input_locked or dead:
 		_cancel_charge()
+		cancel_sun_charge()
 	else:
 		if Input.is_action_just_pressed("lock_on"):
 			_toggle_lock()
-		if Input.is_action_just_pressed("attack") and attacking == 0 and not guarding and not charging:
-			_start_light()
-		if Input.is_action_just_pressed("heavy") and attacking == 0 and not guarding and not charging:
+		for i in 4:
+			if Input.is_action_just_pressed("miracle_%d" % (i + 1)):
+				select_slot(i)
+		if Input.is_action_just_pressed("attack"):
+			_attack_buffer = ATTACK_BUFFER
+		if _attack_buffer > 0.0 and attacking == 0 and not guarding and not charging and not sun_charging \
+				and rolling <= 0.0:
+			_attack_buffer = 0.0
+			primary_attack()
+		if Input.is_action_just_pressed("heavy") and attacking == 0 and not guarding and not charging \
+				and not sun_charging:
 			_start_heavy()
 		if charging:
 			_tick_charge(delta)
@@ -247,9 +327,8 @@ func _tick(delta: float) -> void:
 			_try_heal()
 		if Input.is_action_just_pressed("ascend"):
 			try_ascend()
-		for i in 4:
-			if Input.is_action_just_pressed("miracle_%d" % (i + 1)):
-				cast_miracle(i)
+	if sun_charging:
+		_tick_sun_charge(delta)
 	var cd_rate := 4.0 if ascension > 0.0 else 1.0
 	for id in cooldowns:
 		cooldowns[id] = maxf(0.0, float(cooldowns[id]) - delta * cd_rate)
@@ -258,10 +337,34 @@ func _tick(delta: float) -> void:
 		if attack_time <= 0.0:
 			attacking = 0
 			attack_hit_pending = false
+	_tick_spell_fx(delta)
 	if dead:
 		_death_timer -= delta
 		if _death_timer <= 0.0:
 			_respawn()
+
+
+func _tick_spell_fx(delta: float) -> void:
+	_trail_time = maxf(0.0, _trail_time - delta)
+	if _trail != null:
+		_trail.emitting = _trail_time > 0.0 or attacking > 0 or charging or sun_charging
+	if _rune != null:
+		_rune.target_strength = 1.0 if (charging or sun_charging) else 0.0
+		_rune.set_color(Color(0.45, 0.3, 1.0) if sun_charging else MiracleDefs.ARCANE)
+	if _staff_light != null:
+		var want := 0.6
+		if charging:
+			want = 1.5 + charge * 2.0
+		elif sun_charging:
+			want = 0.4
+		_staff_light.light_energy = move_toward(_staff_light.light_energy, want, delta * 12.0)
+
+
+## A flare of staff light and the ribbon trail for a moment.
+func _flourish(seconds: float = 0.4, flare: float = 4.0) -> void:
+	_trail_time = maxf(_trail_time, seconds)
+	if _staff_light != null:
+		_staff_light.light_energy = maxf(_staff_light.light_energy, flare)
 
 
 func _wish_dir() -> Vector3:
@@ -277,6 +380,8 @@ func _wish_dir() -> Vector3:
 func _move_horizontal(wish: Vector3, speed: float, delta: float) -> void:
 	var target := wish * speed
 	var accel := ACCEL_GROUND if is_on_floor() else ACCEL_AIR
+	if wish.length() < 0.05:
+		accel = FRICTION if is_on_floor() else ACCEL_AIR
 	var hv := Vector3(velocity.x, 0.0, velocity.z)
 	hv = hv.move_toward(target, accel * delta)
 	velocity.x = hv.x
@@ -291,12 +396,41 @@ func _apply_gravity(delta: float) -> void:
 		velocity.y = 0.0
 
 
+## Physical unsticking: if Kai wants to move but has not moved for a moment
+## while grounded (caught on a rock, fence post, tree collider or crater lip),
+## try a small step up / sideways nudge that is verified with test_move.
+func _check_stuck(wish: Vector3, delta: float) -> void:
+	var real := get_real_velocity()
+	var hv := Vector2(real.x, real.z).length()
+	if wish.length() > 0.3 and is_on_floor() and rolling <= 0.0 and hv < 0.35:
+		_stuck_time += delta
+	else:
+		_stuck_time = 0.0
+		return
+	if _stuck_time < 0.3:
+		return
+	_stuck_time = 0.0
+	var dir := Vector3(wish.x, 0.0, wish.z).normalized()
+	var side := dir.cross(Vector3.UP).normalized()
+	for off in [Vector3.UP * 0.45 + dir * 0.25, Vector3.UP * 0.45 + side * 0.35,
+			Vector3.UP * 0.45 - side * 0.35, Vector3.UP * 0.8 + dir * 0.25]:
+		var xf := global_transform.translated(off)
+		if test_move(global_transform, off):
+			continue
+		if not test_move(xf, dir * 0.3):
+			global_position += off
+			velocity.y = 0.0
+			return
+
+
 func _try_roll() -> void:
 	if roll_cool > 0.0 or rolling > 0.0 or dead or not is_on_floor():
 		return
-	# Phase Step cancels a swing, so the spellblade combo can weave.
+	# Phase Step cancels a cast, so the staff combo can weave. It also cancels
+	# a Black Sun channel for free.
 	attacking = 0
 	attack_hit_pending = false
+	cancel_sun_charge()
 	var wish := _wish_dir()
 	roll_dir = wish.normalized() if wish.length() > 0.1 else -global_transform.basis.z
 	rolling = ROLL_TIME
@@ -305,7 +439,9 @@ func _try_roll() -> void:
 	_phase_hits.clear()
 	_cancel_charge()
 	Audio.play("dodge", global_position)
-	_anim.play_once("DodgeRoll", "Idle")
+	_anim.play_once("DodgeRoll", "Idle", 0.08, 1.35)
+	_anim_lock = ROLL_TIME + 0.06
+	_flourish(0.3, 2.0)
 	# The rift left behind detonates a moment later.
 	var rift_at := global_position
 	Vfx.ring(get_parent(), rift_at, 1.2, MiracleDefs.ARCANE, 0.35, 0.1)
@@ -341,88 +477,174 @@ func _check_phase_step() -> void:
 
 
 func _face_and_animate(wish: Vector3, delta: float) -> void:
-	if attacking > 0 and lock_target != null and is_instance_valid(lock_target):
+	if (attacking > 0 or charging or sun_charging) and lock_target != null and is_instance_valid(lock_target):
 		MeshKit.look_at_flat(self, lock_target.global_position)
 	elif lock_target != null and is_instance_valid(lock_target) and wish.length() < 0.1:
 		MeshKit.look_at_flat(self, lock_target.global_position)
 	elif wish.length() > 0.1:
 		var want := atan2(-wish.x, -wish.z)
-		rotation.y = lerp_angle(rotation.y, want, 1.0 - exp(-16.0 * delta))
-	_animate(delta, wish.length())
+		rotation.y = lerp_angle(rotation.y, want, 1.0 - exp(-14.0 * delta))
+	_lean(delta)
+	_animate(delta)
 
 
-func _animate(_delta: float, _move_amount: float) -> void:
-	if _anim == null:
+## Slight body lean into turns and forward into speed.
+func _lean(delta: float) -> void:
+	if model == null or dead:
 		return
-	if dead:
+	var yaw_rate := angle_difference(_prev_yaw, rotation.y) / maxf(delta, 0.0001)
+	_prev_yaw = rotation.y
+	var sp := Vector2(velocity.x, velocity.z).length()
+	var k := clampf(sp / SPRINT_SPEED, 0.0, 1.0)
+	var roll := clampf(yaw_rate * 0.05 * k, -0.2, 0.2) if rolling <= 0.0 else 0.0
+	var pitch := -0.07 * k if is_on_floor() and rolling <= 0.0 else 0.0
+	var t := 1.0 - exp(-8.0 * delta)
+	model.rotation.z = lerpf(model.rotation.z, roll, t)
+	model.rotation.x = lerpf(model.rotation.x, pitch, t)
+
+
+## Always ends in locomotion: one-shots hold the body only for `_anim_lock`,
+## after which Walk/Run/Idle take over with a blend (AnimatedModel's watchdog
+## covers anything that ends early). Walk/Run rates follow real ground speed.
+func _animate(_delta: float) -> void:
+	if _anim == null or dead:
 		return
-	if rolling > 0.0 or attacking > 0:
+	if rolling > 0.0:
 		return
-	if charging:
-		_anim.play(["Cast"], 0.12)
+	if charging or sun_charging:
+		_anim.play(["Channel", "Cast"], 0.2)
+		return
+	if _anim_lock > 0.0:
 		return
 	if guarding:
 		_anim.play(["Guard"], 0.12)
 		return
-	var sp := Vector2(velocity.x, velocity.z).length()
-	if sp > 6.2:
-		_anim.play(["Run"], 0.18)
-	elif sp > 0.45:
-		_anim.play(["Walk"], 0.18)
+	var real := get_real_velocity()
+	var sp := Vector2(real.x, real.z).length()
+	if not is_on_floor() and sp < 0.5:
+		_anim.play(["Idle"], 0.25)
+		_anim.set_speed(1.0)
+	elif sp > RUN_THRESHOLD:
+		_anim.play(["Run"], 0.2)
+		_anim.set_speed(clampf(sp / RUN_CLIP_SPEED, 0.75, 1.6))
+	elif sp > 0.35:
+		_anim.play(["Walk"], 0.22)
+		_anim.set_speed(clampf(sp / WALK_CLIP_SPEED, 0.75, 1.6))
 	else:
-		_anim.play(["Idle"], 0.2)
+		_anim.play(["Idle"], 0.25)
+		_anim.set_speed(1.0)
+
+
+# --- selection and casting ---------------------------------------------------
+
+func selected_id() -> String:
+	var loadout: Array = Game.state.get("loadout", ["", "", "", ""])
+	return String(loadout[selected_slot]) if selected_slot < loadout.size() else ""
+
+
+func select_slot(slot: int) -> void:
+	if slot < 0 or slot > 3:
+		return
+	var loadout: Array = Game.state.get("loadout", ["", "", "", ""])
+	var id := String(loadout[slot]) if slot < loadout.size() else ""
+	var changed := slot != selected_slot
+	selected_slot = slot
+	Events.miracle_selected.emit(slot)
+	if id == "":
+		Events.toast.emit("Slot %d is empty — staff spells only." % (slot + 1))
+	else:
+		var data: Dictionary = MiracleDefs.get_def(id)
+		Events.toast.emit("%s ready · LMB to cast" % String(data.get("name", id)).to_upper())
+	if changed:
+		Audio.play("select", Vector3.INF, 0.04)
+		_flourish(0.2, 2.0)
+
+
+## Can the selected Miracle be cast right now (owned, off cooldown, Mana)?
+func can_cast(id: String) -> bool:
+	if id == "" or not Game.has_miracle(id) or dead:
+		return false
+	if float(cooldowns.get(id, 0.0)) > 0.0:
+		return false
+	var cost := float(MiracleDefs.get_def(id).get("cost", 0.0))
+	return ascension > 0.0 or mana >= cost
+
+
+## Left click: the selected Miracle, else the staff spell combo.
+func primary_attack() -> void:
+	if dead or input_locked:
+		return
+	if can_cast(selected_id()):
+		cast_miracle(selected_slot)
+	else:
+		_start_light()
 
 
 # --- attacks --------------------------------------------------------------
 
 func _start_light() -> void:
 	var now := Time.get_ticks_msec() / 1000.0
-	if now - last_light > 0.9:
+	if now - last_light > 0.85:
 		combo = 0
 	else:
 		combo = (combo + 1) % 3
 	last_light = now
+	var clip: String = LIGHT_CLIPS[combo]
 	attacking = 1
-	attack_total = float(LIGHT_TIME[combo])
+	attack_total = _anim.clip_length(clip, float(LIGHT_TIME[combo])) if _anim != null else float(LIGHT_TIME[combo])
 	attack_time = attack_total
 	attack_hit_pending = true
 	_hit_this_swing.clear()
-	Audio.play("sword", global_position)
-	_anim.play_once("Attack_Light_%d" % (combo + 1), "Idle")
+	Audio.play("staff_whoosh", global_position, 0.1)
+	_anim.play_once(clip, "Idle", 0.08)
+	_anim_lock = attack_total * 0.88
+	_flourish(attack_total, 2.5)
 	if lock_target != null and is_instance_valid(lock_target):
 		MeshKit.look_at_flat(self, lock_target.global_position)
+	elif camera_rig != null and _soft_target(30.0) == null:
+		var f := camera_rig.forward_flat()
+		rotation.y = atan2(-f.x, -f.z)
 
 
-## RMB is Ruin Blast: hold to charge an orb, release to throw it. With too
-## little Mana Kai falls back to the plain heavy sword swing.
+## RMB is Ruin Blast: hold to channel an orb at the staff tip, release to
+## throw it. With too little Mana Kai falls back to a staff slam.
 func _start_heavy() -> void:
 	if mana >= MiracleDefs.BLAST_MANA or ascension > 0.0:
 		charging = true
 		charge = 0.0
-		_charge_orb = MeshKit.sphere(0.22, MiracleDefs.ARCANE, Vector3.ZERO, 8, 4.0)
-		var hand: Node3D = hand_r_socket if hand_r_socket != null else self
+		_charge_orb = MeshKit.sphere(0.16, MiracleDefs.ARCANE, Vector3.ZERO, 10, 4.0)
+		var hand: Node3D = staff_tip if staff_tip != null else self
 		hand.add_child(_charge_orb)
 		if hand == self:
-			_charge_orb.position = Vector3(0.4, 1.2, -0.5)
-		Audio.play("ui", global_position, 0.02)
+			_charge_orb.position = Vector3(0.4, 1.4, -0.5)
+		Audio.play("charge", global_position, 0.02)
 		return
-	_start_heavy_swing()
+	_start_heavy_slam()
 
 
 func _tick_charge(delta: float) -> void:
 	charge += delta
 	var t := clampf(charge / MiracleDefs.BLAST_CHARGE_TIME, 0.0, 1.0)
 	if _charge_orb != null and is_instance_valid(_charge_orb):
-		_charge_orb.scale = Vector3.ONE * (1.0 + t * 2.2)
+		_charge_orb.scale = Vector3.ONE * (1.0 + t * 2.4 + sin(charge * 30.0) * 0.08 * t)
+	_face_cast_direction()
+	if fmod(charge, 0.12) < delta:
+		# Motes drawn into the orb.
+		var at := _spell_origin()
+		Vfx.sparks(get_parent(), at + Vector3(randf_range(-1, 1), randf_range(-0.6, 0.8), randf_range(-1, 1)),
+			MiracleDefs.ARCANE, 4, 2.5, 0.05, 0.25)
+	if t >= 1.0 and fmod(charge, 0.25) < delta:
+		Vfx.sparks(get_parent(), _spell_origin(), MiracleDefs.ARCANE, 6, 3.0, 0.07, 0.25)
+	if not Inputs.pressed("heavy") or charge > MiracleDefs.BLAST_CHARGE_TIME + 0.6:
+		release_blast()
+
+
+func _face_cast_direction() -> void:
 	if lock_target != null and is_instance_valid(lock_target):
 		MeshKit.look_at_flat(self, lock_target.global_position)
 	elif camera_rig != null:
 		var f := camera_rig.forward_flat()
-		rotation.y = atan2(-f.x, -f.z)
-	if t >= 1.0 and fmod(charge, 0.25) < delta:
-		Vfx.sparks(get_parent(), global_position + Vector3.UP * 1.3, MiracleDefs.ARCANE, 6, 3.0, 0.07, 0.25)
-	if not Inputs.pressed("heavy") or charge > MiracleDefs.BLAST_CHARGE_TIME + 0.6:
-		release_blast()
+		rotation.y = lerp_angle(rotation.y, atan2(-f.x, -f.z), 0.35)
 
 
 func release_blast() -> void:
@@ -441,15 +663,18 @@ func release_blast() -> void:
 	orb.life = 1.1
 	orb.homing = 2.5
 	orb.homing_target = _soft_target(28.0)
-	var origin := global_position + Vector3.UP * 1.3
+	var origin := _spell_origin()
 	orb.setup(origin, _cast_dir(origin), 26.0, dmg, MiracleDefs.ARCANE, self)
 	get_parent().add_child(orb)
 	attacking = 2
-	attack_total = 0.32
+	attack_total = 0.36
 	attack_time = attack_total
 	attack_hit_pending = false
-	_anim.play_once("Cast", "Idle")
-	Audio.play("thunder", global_position, 0.3)
+	_anim.play_once(["Miracle_Release", "Cast"], "Idle", 0.1)
+	_anim_lock = 0.42
+	_flourish(0.5, 6.0)
+	Vfx.flash(origin, MiracleDefs.ARCANE, 4.0 + t * 4.0, 8.0, 0.25)
+	Audio.play("cast_big" if t > 0.6 else "cast", global_position, 0.06)
 	Game.shake(0.25 + t * 0.4)
 	if camera_rig != null:
 		camera_rig.fov_punch(2.0 + t * 3.0)
@@ -462,14 +687,16 @@ func _cancel_charge() -> void:
 	_charge_orb = null
 
 
-func _start_heavy_swing() -> void:
+func _start_heavy_slam() -> void:
 	attacking = 2
-	attack_total = HEAVY_TIME
+	attack_total = _anim.clip_length("Heavy", HEAVY_TIME) if _anim != null else HEAVY_TIME
 	attack_time = attack_total
 	attack_hit_pending = true
 	_hit_this_swing.clear()
-	Audio.play("sword", global_position, 0.02)
-	_anim.play_once("Heavy", "Idle")
+	Audio.play("staff_whoosh", global_position, 0.02)
+	_anim.play_once("Heavy", "Idle", 0.1)
+	_anim_lock = attack_total * 0.85
+	_flourish(attack_total, 3.0)
 	if lock_target != null and is_instance_valid(lock_target):
 		MeshKit.look_at_flat(self, lock_target.global_position)
 
@@ -478,24 +705,41 @@ func _check_attacks() -> void:
 	if not attack_hit_pending or attacking == 0:
 		return
 	var p := 1.0 - attack_time / maxf(attack_total, 0.001)
-	var strike_at := 0.55 if attacking == 1 else 0.62
+	var strike_at := LIGHT_STRIKE if attacking == 1 else 0.55
 	if p < strike_at:
 		return
 	attack_hit_pending = false
-	var dmg := (float(LIGHT_DAMAGE[combo]) if attacking == 1 else HEAVY_DAMAGE) * power_mult()
-	var reach := LIGHT_RANGE if attacking == 1 else HEAVY_RANGE
-	var arc := LIGHT_ARC if attacking == 1 else HEAVY_ARC
-	_deal_damage(dmg, reach, arc, attacking == 2)
 	if attacking == 1:
-		fire_bolts(3 if combo == 2 or ascension > 0.0 else 1)
+		_staff_knock(KNOCK_DAMAGE * power_mult())
+		var fired := fire_bolts(3 if combo == 2 or ascension > 0.0 else 1)
+		if fired > 0:
+			Audio.play("cast", global_position, 0.1)
+			Vfx.flash(_spell_origin(), MiracleDefs.ARCANE, 3.0, 6.0, 0.18)
+			_flourish(0.25, 4.0)
+			if camera_rig != null:
+				camera_rig.fov_punch(0.8 + 0.6 * combo)
+	else:
+		# Mana-dry RMB: the staff butt slams the ground in a small arcane ring.
+		var at := global_position - global_transform.basis.z * 1.0
+		SpellHit.area(get_tree(), at, SLAM_RADIUS, SLAM_DAMAGE * power_mult(), global_position, 1.0, 1, self, false)
+		Vfx.shockwave(get_parent(), at, SLAM_RADIUS, MiracleDefs.ARCANE, 0.35)
+		Audio.play("stone", at, 0.1)
+		Game.shake(0.4)
+		Game.hit_stop(0.05)
 
 
-## Spellblade: every light swing also throws Arcane Bolts that seek the
-## locked (or nearest in-front) enemy and stack Arcane Marks.
+func _spell_origin() -> Vector3:
+	if staff_tip != null and is_instance_valid(staff_tip) and staff_tip.is_inside_tree():
+		return staff_tip.global_position
+	return global_position + Vector3.UP * 1.3 - global_transform.basis.z * 0.5
+
+
+## Staff spell combo: every strike throws Arcane Bolts from the staff tip that
+## seek the locked (or nearest in-front) enemy and stack Arcane Marks.
 func fire_bolts(count: int) -> int:
 	if ascension <= 0.0 and not spend_mana(MiracleDefs.BOLT_MANA):
 		return 0
-	var origin := global_position + Vector3.UP * 1.3
+	var origin := _spell_origin()
 	var dir := _cast_dir(origin)
 	var target := _soft_target(30.0)
 	for i in count:
@@ -504,7 +748,7 @@ func fire_bolts(count: int) -> int:
 		bolt.homing = 6.0
 		bolt.homing_target = target
 		bolt.pierce = 2 if ascension > 0.0 else 0
-		bolt.setup(origin - global_transform.basis.z * 0.6, dir.rotated(Vector3.UP, spread),
+		bolt.setup(origin, dir.rotated(Vector3.UP, spread),
 			MiracleDefs.BOLT_SPEED, MiracleDefs.BOLT_DAMAGE * power_mult(), MiracleDefs.ARCANE, self)
 		get_parent().add_child(bolt)
 	return count
@@ -546,44 +790,30 @@ func _cast_dir(origin: Vector3) -> Vector3:
 	return f.normalized()
 
 
-func _deal_damage(dmg: float, reach: float, arc_deg: float, heavy: bool) -> void:
+## Point-blank staff knock: tiny damage and a shove, no blade arc.
+func _staff_knock(dmg: float) -> void:
 	var origin := global_position + Vector3.UP * 1.0
 	var forward := -global_transform.basis.z
 	for node in get_tree().get_nodes_in_group("damageable"):
-		if not is_instance_valid(node) or node == self:
-			continue
-		if _hit_this_swing.has(node):
+		if not is_instance_valid(node) or node == self or _hit_this_swing.has(node):
 			continue
 		var target := node as Node3D
+		if target == null or not SpellHit.is_alive(target):
+			continue
 		var to := target.global_position - origin
 		to.y = 0.0
-		var radius := 0.7
-		if "hit_radius" in target:
-			radius = float(target.get("hit_radius"))
-		elif target.has_method("get_hit_radius"):
-			radius = float(target.call("get_hit_radius"))
-		if to.length() > reach + radius:
+		if to.length() > KNOCK_RANGE + SpellHit.hit_radius_of(target):
 			continue
-		if to.length() > 0.01:
-			var angle := rad_to_deg(forward.angle_to(to.normalized()))
-			if angle > arc_deg * 0.5:
-				continue
+		if to.length() > 0.01 and rad_to_deg(forward.angle_to(to.normalized())) > KNOCK_ARC * 0.5:
+			continue
 		_hit_this_swing.append(node)
 		if target.has_method("take_hit"):
-			target.call("take_hit", dmg, global_position, heavy)
-		SpellHit.mark(target, 2 if heavy else 1, self)
+			target.call("take_hit", dmg, global_position, false)
 		add_fury(1.0)
-		if heavy:
-			Game.hit_stop(0.075)
-			Game.shake(0.5)
-		else:
-			Game.shake(0.18)
+		Game.shake(0.15)
+		Game.hit_stop(0.03)
 		Audio.play("hit", target.global_position, 0.12)
-		if heavy:
-			Vfx.burst(get_parent(), target.global_position + Vector3.UP * 1.0, Color(1.0, 0.85, 0.5), 18, 8.0, 0.12, 0.55)
-			Vfx.ring(get_parent(), target.global_position, 1.5, Color(1.0, 0.8, 0.45), 0.35, 0.15)
-		else:
-			Vfx.sparks(get_parent(), target.global_position + Vector3.UP * 1.0, Color(1.0, 0.85, 0.5), 9, 6.0, 0.08, 0.4)
+		Vfx.sparks(get_parent(), target.global_position + Vector3.UP * 1.0, MiracleDefs.ARCANE, 8, 5.0, 0.07, 0.35)
 
 
 func _toggle_lock() -> void:
@@ -735,7 +965,9 @@ func take_damage(amount: float, from: Vector3 = Vector3.ZERO) -> void:
 	Events.hurt_flash.emit(0.7)
 	Events.player_damaged.emit(dmg, health, MAX_HEALTH)
 	Events.health_changed.emit(maxf(health, 0.0), MAX_HEALTH)
-	_anim.play_once("HitReact", "Idle")
+	if not charging and not sun_charging and attacking == 0:
+		_anim.play_once("HitReact", "Idle", 0.06)
+		_anim_lock = 0.28
 	if health <= 0.0:
 		_die()
 	else:
@@ -749,7 +981,8 @@ func _parry(from: Vector3) -> void:
 	Game.hit_stop(0.1)
 	Game.shake(0.7)
 	Audio.play("parry", global_position)
-	_anim.play_once("Parry", "Idle")
+	_anim.play_once("Parry", "Idle", 0.05)
+	_anim_lock = 0.3
 	Vfx.sparks(get_parent(), global_position + Vector3.UP * 1.2 + (from - global_position).normalized() * 0.8,
 		Color(0.7, 0.95, 1.0), 14, 8.0, 0.08, 0.4)
 	# Perfect Ward: an arcane nova throws everything nearby off its feet.
@@ -768,6 +1001,7 @@ func _try_heal() -> void:
 	Events.toast.emit("Healed")
 	Audio.play("heal", global_position)
 	_anim.play_once("Heal", "Idle")
+	_anim_lock = 0.75
 	Vfx.heal(get_parent(), global_position, Color(0.55, 1.0, 0.75))
 
 
@@ -775,6 +1009,7 @@ func _die() -> void:
 	dead = true
 	health = 0.0
 	_cancel_charge()
+	cancel_sun_charge()
 	if ascension > 0.0:
 		ascension = 0.0
 		Events.ascension_changed.emit(false)
@@ -805,6 +1040,7 @@ func _respawn() -> void:
 	_spawn_invuln = 2.0
 	model.rotation = Vector3.ZERO
 	model.position = Vector3.ZERO
+	_anim_lock = 0.0
 	global_position = respawn_point
 	velocity = Vector3.ZERO
 	Events.health_changed.emit(health, MAX_HEALTH)
@@ -818,39 +1054,150 @@ func _respawn() -> void:
 
 # --- miracles -------------------------------------------------------------
 
-func cast_miracle(slot: int) -> void:
+## Direct API (keys, left click and tests). Casts the Miracle in `slot`; for
+## Black Sun this starts its 1.4 s channel and the cost is paid on release.
+func cast_miracle(slot: int) -> bool:
 	var loadout: Array = Game.state.get("loadout", ["", "", "", ""])
 	var id := String(loadout[slot]) if slot < loadout.size() else ""
 	if id == "" or not Game.has_miracle(id):
 		Events.toast.emit("No Miracle in that slot.")
-		return
-	if dead or input_locked:
-		return
+		return false
+	if dead or input_locked or sun_charging:
+		return false
 	if float(cooldowns.get(id, 0.0)) > 0.0:
 		Events.toast.emit("Still recovering.")
-		return
+		return false
 	var data: Dictionary = MiracleDefs.get_def(id)
 	var cost := float(data.get("cost", 0.0))
+	if id == "black_sun":
+		if cost > 0.0 and ascension <= 0.0 and mana < cost:
+			Events.toast.emit("Not enough Mana.")
+			return false
+		_begin_sun_charge(slot)
+		return true
 	if cost > 0.0 and not spend_mana(cost):
 		Events.toast.emit("Not enough Mana.")
-		return
+		return false
 	_cancel_charge()
 	cooldowns[id] = float(data.get("cd", 4.0))
 	Events.miracle_cast.emit(id)
-	Audio.play("ui")
-	_anim.play_once("Cast", "Idle")
+	_cast_motion(data.get("color", MiracleDefs.ARCANE))
 	var dmg := miracle_damage(id)
 	match id:
 		"thunderclap":
 			_cast_thunderclap(dmg)
 		"stonefall":
 			_cast_stonefall(dmg)
-		"black_sun":
-			_cast_black_sun(dmg)
 		"meteor":
 			_cast_meteor(dmg)
 		_:
 			pass
+	return true
+
+
+## Release animation, staff flare, light, sound and a small camera punch.
+func _cast_motion(color: Color) -> void:
+	attacking = 2
+	attack_total = 0.45
+	attack_time = attack_total
+	attack_hit_pending = false
+	_face_cast_direction()
+	_anim.play_once(["Miracle_Release", "Cast"], "Idle", 0.1)
+	_anim_lock = 0.5
+	_flourish(0.55, 7.0)
+	if _trail != null:
+		_trail.color = MiracleDefs.ARCANE.lerp(color, 0.6)
+	Vfx.flash(_spell_origin(), color, 5.0, 9.0, 0.3)
+	Vfx.sparks(get_parent(), _spell_origin(), color, 10, 4.0, 0.06, 0.3)
+	Audio.play("cast", global_position, 0.05)
+	if camera_rig != null:
+		camera_rig.fov_punch(1.5)
+
+
+func _begin_sun_charge(slot: int) -> void:
+	_cancel_charge()
+	attacking = 0
+	sun_charging = true
+	sun_charge = 0.0
+	_sun_slot = slot
+	_sun_orb = Node3D.new()
+	var core := MeshKit.sphere(0.2, Color(0, 0, 0), Vector3.ZERO, 12, 0.0)
+	core.material_override = MeshKit.mat(Color(0, 0, 0), 0.0, 1.0, true)
+	_sun_orb.add_child(core)
+	var rim := MeshKit.sphere(0.27, Color(0.5, 0.35, 1.0), Vector3.ZERO, 12, 4.0)
+	rim.material_override = MeshKit.mat(Color(0.5, 0.35, 1.0), 4.0, 0.35, true)
+	_sun_orb.add_child(rim)
+	var holder: Node3D = staff_tip if staff_tip != null else self
+	holder.add_child(_sun_orb)
+	if holder == self:
+		_sun_orb.position = Vector3(0.3, 1.6, -0.4)
+	_sun_orb.scale = Vector3.ONE * 0.3
+	if _sunlight == null:
+		for l in get_tree().root.find_children("*", "DirectionalLight3D", true, false):
+			_sunlight = l as DirectionalLight3D
+			break
+	if _sunlight != null and not _sunlight.has_meta("_bs_energy"):
+		_sunlight.set_meta("_bs_energy", _sunlight.light_energy)
+	Audio.play("charge", global_position, 0.0)
+	Events.toast.emit("BLACK SUN — channelling (dash to cancel)")
+
+
+## 0..1 progress of the Black Sun channel (HUD).
+func sun_charge_ratio() -> float:
+	return clampf(sun_charge / SUN_CHARGE_TIME, 0.0, 1.0) if sun_charging else 0.0
+
+
+func _tick_sun_charge(delta: float) -> void:
+	sun_charge += delta
+	var t := sun_charge_ratio()
+	if _sun_orb != null and is_instance_valid(_sun_orb):
+		_sun_orb.scale = Vector3.ONE * (0.3 + t * 2.6 + sin(sun_charge * 24.0) * 0.06)
+	if _sunlight != null and is_instance_valid(_sunlight) and _sunlight.has_meta("_bs_energy"):
+		_sunlight.light_energy = float(_sunlight.get_meta("_bs_energy")) * lerpf(1.0, 0.7, t)
+	if not input_locked:
+		_face_cast_direction()
+	if fmod(sun_charge, 0.08) < delta:
+		# Light and dust drawn into the orb from all around.
+		var at := _spell_origin()
+		var a := randf() * TAU
+		var from := at + Vector3(cos(a) * 2.5, randf_range(-1.2, 1.0), sin(a) * 2.5)
+		Vfx.sparks(get_parent(), from, Color(0.55, 0.4, 1.0), 3, 2.0, 0.05, 0.3)
+	if fmod(sun_charge, 0.35) < delta:
+		Game.shake(0.12 + 0.2 * t)
+	if sun_charge >= SUN_CHARGE_TIME:
+		_release_sun()
+
+
+## Dash (or death, or a lock) cancels the channel at no cost.
+func cancel_sun_charge() -> void:
+	if not sun_charging:
+		return
+	sun_charging = false
+	sun_charge = 0.0
+	if _sun_orb != null and is_instance_valid(_sun_orb):
+		_sun_orb.queue_free()
+	_sun_orb = null
+	if _sunlight != null and is_instance_valid(_sunlight) and _sunlight.has_meta("_bs_energy") \
+			and get_tree().get_nodes_in_group("black_sun").is_empty():
+		_sunlight.light_energy = float(_sunlight.get_meta("_bs_energy"))
+		_sunlight.remove_meta("_bs_energy")
+
+
+func _release_sun() -> void:
+	var data: Dictionary = MiracleDefs.get_def("black_sun")
+	var cost := float(data.get("cost", 0.0))
+	sun_charging = false
+	if _sun_orb != null and is_instance_valid(_sun_orb):
+		_sun_orb.queue_free()
+	_sun_orb = null
+	if not spend_mana(cost):
+		Events.toast.emit("Not enough Mana.")
+		cancel_sun_charge()
+		return
+	cooldowns["black_sun"] = float(data.get("cd", 18.0))
+	Events.miracle_cast.emit("black_sun")
+	_cast_motion(data.get("color", MiracleDefs.ARCANE))
+	_cast_black_sun(miracle_damage("black_sun"))
 
 
 func miracle_damage(id: String) -> float:
@@ -922,13 +1269,15 @@ func _cast_stonefall(dmg: float) -> void:
 
 
 func _cast_black_sun(dmg: float) -> void:
-	var at := _aim_point(10.0)
+	var at := _aim_point(18.0)
+	at.y = _ground_height_at(at)
 	var sun := BlackSun.new()
 	sun.setup(at, dmg, MiracleDefs.get_def("black_sun")["color"], self)
 	get_parent().add_child(sun)
-	Game.shake(0.5)
+	Game.shake(0.8)
+	Game.hit_stop(0.05)
 	if camera_rig != null:
-		camera_rig.fov_punch(3.0)
+		camera_rig.fov_punch(5.0)
 	Events.toast.emit("BLACK SUN")
 
 
@@ -991,7 +1340,9 @@ func _cast_outburst() -> void:
 	Audio.play("shrine", global_position, 0.0)
 	if camera_rig != null:
 		camera_rig.fov_punch(6.0)
-	_anim.play_once("Cast", "Idle")
+	_anim.play_once(["Miracle_Release", "Cast"], "Idle", 0.1)
+	_anim_lock = 0.5
+	_flourish(0.6, 8.0)
 	_damage_area(at, radius, ASCENSION_DAMAGE, 3.0, 3)
 	Events.toast.emit("ASCENSION")
 

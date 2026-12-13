@@ -386,7 +386,7 @@ func _do_sweep() -> void:
 	if to.length() < 6.4 and rad_to_deg(forward.angle_to(to.normalized())) < 95.0:
 		_player.take_damage(21.0, global_position)
 	Game.shake(0.8)
-	Audio.play("sword", global_position, 0.05)
+	Audio.play("claw", global_position, 0.05)
 	Vfx.ring(get_parent(), global_position + forward * 2.0, 4.0, Color(0.9, 0.55, 0.2), 0.4, 1.0)
 	Vfx.sparks(get_parent(), global_position + forward * 3.0 + Vector3.UP * 1.0, Color(0.8, 0.6, 0.3), 12, 7.0, 0.1, 0.4)
 
@@ -480,6 +480,8 @@ func _do_stomp() -> void:
 	var ground := get_tree().get_first_node_in_group("ground_damage")
 	if ground != null and ground.has_method("crater"):
 		ground.call("crater", global_position, 8.0, 1.35)
+		if ground.has_method("impact"):
+			ground.call("impact", global_position, 9.0, 120.0, false, true)
 		for i in 4:
 			var a := TAU * float(i) / 4.0 + randf_range(-0.35, 0.35)
 			var at := global_position + Vector3(cos(a) * 5.2, 0, sin(a) * 5.2)

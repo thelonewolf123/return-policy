@@ -28,11 +28,9 @@ static func area(tree: SceneTree, at: Vector3, radius: float, dmg: float, from: 
 		launch: float = 0.0, marks: int = 1, source: Node = null, crater: bool = true) -> int:
 	if tree == null:
 		return 0
-	# Wide spells tear a real bowl into the Terrain3D surface.
-	if crater and radius >= 4.0:
-		var ground := tree.get_first_node_in_group("ground_damage")
-		if ground != null and ground.has_method("crater"):
-			ground.call("crater", at, minf(radius * 0.85, 6.5), clampf(radius * 0.11, 0.6, 1.25))
+	# Every area spell hits the world too: wide ones tear a crater into the
+	# Terrain3D surface, all of them scorch it and damage props and trees.
+	world_impact(tree, at, radius, dmg, crater)
 	var count := 0
 	for node in tree.get_nodes_in_group("damageable"):
 		if not is_alive(node) or node == source:
@@ -50,6 +48,15 @@ static func area(tree: SceneTree, at: Vector3, radius: float, dmg: float, from: 
 		if marks > 0:
 			mark(target, marks, source)
 	return count
+
+
+static func world_impact(tree: SceneTree, at: Vector3, radius: float, power: float,
+		crater: bool = true, scorch: bool = true) -> void:
+	if tree == null:
+		return
+	var ground := tree.get_first_node_in_group("ground_damage")
+	if ground != null and ground.has_method("impact"):
+		ground.call("impact", at, radius, power, crater, scorch)
 
 
 ## Add Arcane Marks to a target; rupture it when the stack is full.

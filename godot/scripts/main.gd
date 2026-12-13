@@ -279,7 +279,7 @@ func _play_intro() -> void:
 	Game.save_game(player.global_position)
 	Events.toast.emit("CHAPTER I — SAINT'S REST")
 	await get_tree().create_timer(2.6).timeout
-	Events.toast.emit("LMB spellblade · hold RMB Ruin Blast · 1–4 Miracles · E Ascend at full Fury")
+	Events.toast.emit("1–4 choose a Miracle · LMB casts it · hold RMB Ruin Blast · E Ascend at full Fury")
 	await get_tree().create_timer(3.2).timeout
 	Events.toast.emit("Follow the shrine light. Pell is just ahead.")
 	Audio.play_music("field")

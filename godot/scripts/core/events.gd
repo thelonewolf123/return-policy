@@ -12,6 +12,10 @@ signal health_changed(value: float, maximum: float)
 signal miracle_cast(miracle_id: String)
 signal miracle_unlocked(miracle_id: String)
 signal miracle_cooldown(slot: int, ratio: float)
+signal miracle_selected(slot: int)
+## World damage: emitted after Game.reset() (fresh = true) and load_game().
+signal world_state_loaded(fresh: bool)
+signal world_damage_changed
 signal boss_started(boss: Node3D, title: String, subtitle: String)
 signal boss_health_changed(current: float, maximum: float, phase: int)
 signal boss_phase_changed(phase: int)
