@@ -10,6 +10,8 @@ var boss: Thornwarden
 var ground_destruction: GroundDestruction
 var pell: Pell
 var shrines: Array[Shrine] = []
+var minimap: Minimap
+var world_map: WorldMap
 
 var _started := false
 var _title_orbit := true
@@ -61,6 +63,7 @@ func _ready() -> void:
 	add_child(hud)
 	dialogue = DialogueUI.new()
 	add_child(dialogue)
+	_build_map_ui()
 
 	hud.start_requested.connect(_on_start)
 	hud.boss_requested.connect(_on_boss_requested)
@@ -172,6 +175,27 @@ func _build_arena_trigger() -> void:
 	_arena_area.position = Vector3(0, world.height_at(0.0, -182.0) + 2.0, -182)
 	add_child(_arena_area)
 	_arena_area.body_entered.connect(_on_arena_entered)
+
+
+func _build_map_ui() -> void:
+	# Mini map sits under the HUD layer (10) so the claim ticket covers it; the
+	# full map sits above the HUD and below dialogue (20).
+	var mini_layer := CanvasLayer.new()
+	mini_layer.name = "MinimapLayer"
+	mini_layer.layer = 9
+	add_child(mini_layer)
+	minimap = Minimap.new()
+	minimap.name = "Minimap"
+	minimap.setup(world, player, rig, hud)
+	mini_layer.add_child(minimap)
+	var map_layer := CanvasLayer.new()
+	map_layer.name = "WorldMapLayer"
+	map_layer.layer = 15
+	add_child(map_layer)
+	world_map = WorldMap.new()
+	world_map.name = "WorldMap"
+	world_map.setup(minimap)
+	map_layer.add_child(world_map)
 
 
 func _sync_shrines() -> void:

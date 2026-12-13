@@ -25,6 +25,7 @@ run_scene compile
 run_scene test_foundations
 run_scene test_combat
 run_scene test_world
+run_scene test_minimap
 
 if [ "$FAILED" -ne 0 ]; then
   exit 1
