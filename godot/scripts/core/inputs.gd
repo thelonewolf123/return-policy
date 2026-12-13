@@ -31,7 +31,8 @@ const BINDINGS := {
 	"attack": ["mb:1", KEY_J, "jb:2"],
 	"heavy": ["mb:2", KEY_K, "jb:3"],
 	"guard": [KEY_Q, "jb:9"],
-	"lock_on": [KEY_L, "jb:8"],
+	"lock_on": [KEY_L, "mb:3", "jb:8"],
+	"ascend": [KEY_E, "jb:7"],
 	"interact": [KEY_F, "jb:2"],
 	"miracle_1": [KEY_1, "jb:11"],
 	"miracle_2": [KEY_2, "jb:12"],
@@ -48,19 +49,19 @@ const BINDINGS := {
 const LABELS := {
 	"keyboard": {
 		"move": "WASD", "look": "Mouse", "jump": "Space", "dash": "Shift",
-		"attack": "LMB", "heavy": "RMB", "guard": "Q", "lock_on": "Tab",
+		"attack": "LMB", "heavy": "RMB (hold)", "guard": "Q", "lock_on": "L / MMB", "ascend": "E",
 		"interact": "F", "heal": "R", "journal": "Tab", "advance": "Space",
 		"miracle_1": "1", "miracle_2": "2", "miracle_3": "3", "miracle_4": "4",
 	},
 	"xbox": {
 		"move": "L-Stick", "look": "R-Stick", "jump": "A", "dash": "B",
-		"attack": "X", "heavy": "Y", "guard": "LB", "lock_on": "R3",
+		"attack": "X", "heavy": "Y (hold)", "guard": "LB", "lock_on": "R3", "ascend": "L3",
 		"interact": "X", "heal": "RB", "journal": "View", "advance": "A",
 		"miracle_1": "D-Up", "miracle_2": "D-Down", "miracle_3": "D-Left", "miracle_4": "D-Right",
 	},
 	"playstation": {
 		"move": "L-Stick", "look": "R-Stick", "jump": "✕", "dash": "○",
-		"attack": "□", "heavy": "△", "guard": "L1", "lock_on": "R3",
+		"attack": "□", "heavy": "△ (hold)", "guard": "L1", "lock_on": "R3", "ascend": "L3",
 		"interact": "□", "heal": "R1", "journal": "Create", "advance": "✕",
 		"miracle_1": "D-Up", "miracle_2": "D-Down", "miracle_3": "D-Left", "miracle_4": "D-Right",
 	},

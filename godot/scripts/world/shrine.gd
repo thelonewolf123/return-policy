@@ -164,6 +164,10 @@ func _complete() -> void:
 	attuned = true
 	Game.attune_shrine(shrine_id)
 	var fresh := Game.unlock_miracle(miracle_id)
+	# Kai already owns every Miracle, so a shrine empowers its god's instead.
+	var empowered := false
+	if not fresh:
+		empowered = Game.empower_miracle(miracle_id)
 	Game.save_game()
 	_apply_lit()
 	Audio.play("shrine", global_position, 0.0)
@@ -171,5 +175,8 @@ func _complete() -> void:
 	Game.shake(0.5)
 	Vfx.shockwave(get_parent(), global_position, 9.0, theme, 0.9)
 	Vfx.pillar(get_parent(), global_position + Vector3.UP * 0.2, theme, 1.2, 9.0, 0.7)
-	Events.toast.emit("%s attuned. %s" % [display_name, ("Miracle unlocked." if fresh else "")])
+	var note := "Miracle unlocked." if fresh else ""
+	if empowered:
+		note = "%s empowered (+50%%)." % String(MiracleDefs.get_def(miracle_id).get("name", miracle_id))
+	Events.toast.emit("%s attuned. %s" % [display_name, note])
 	Events.shrine_attuned.emit(shrine_id)
