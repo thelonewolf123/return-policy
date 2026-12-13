@@ -102,3 +102,53 @@ static func look_at_flat(node: Node3D, target: Vector3) -> void:
 	d.y = 0.0
 	if d.length_squared() > 0.001:
 		node.rotation.y = atan2(-d.x, -d.z)
+
+
+## Grounded PBR material (specular on, plausible roughness) for the realistic
+## world pass. `mat()` stays the flat/unlit helper for VFX and UI meshes.
+static func pbr(color: Color, roughness: float = 0.85, metallic: float = 0.0) -> StandardMaterial3D:
+	var m := StandardMaterial3D.new()
+	m.albedo_color = color
+	m.roughness = roughness
+	m.metallic = metallic
+	return m
+
+
+static var _textured_cache := {}
+
+
+## World-space triplanar PBR material from one of the generated terrain sets
+## (`grass`, `dirt`, `rock`, `sand` under res://assets/textures/terrain/).
+static func textured(set_id: String, tint: Color = Color.WHITE, uv_scale: float = 0.35) -> StandardMaterial3D:
+	var key := "%s|%s|%f" % [set_id, tint.to_html(), uv_scale]
+	if _textured_cache.has(key):
+		return _textured_cache[key]
+	var m := StandardMaterial3D.new()
+	var base := "res://assets/textures/terrain/%s" % set_id
+	if ResourceLoader.exists(base + "_albedo_height.png"):
+		m.albedo_texture = load(base + "_albedo_height.png")
+	if ResourceLoader.exists(base + "_normal_rough.png"):
+		var nr: Texture2D = load(base + "_normal_rough.png")
+		m.normal_enabled = true
+		m.normal_texture = nr
+		m.normal_scale = 1.0
+		m.roughness_texture = nr
+		m.roughness_texture_channel = BaseMaterial3D.TEXTURE_CHANNEL_ALPHA
+	m.albedo_color = tint
+	m.roughness = 1.0
+	m.uv1_triplanar = true
+	m.uv1_world_triplanar = true
+	m.uv1_scale = Vector3.ONE * uv_scale
+	_textured_cache[key] = m
+	return m
+
+
+## Box mesh with an explicit material (no flat colour helper).
+static func box_mat(size: Vector3, material: Material, pos: Vector3 = Vector3.ZERO) -> MeshInstance3D:
+	var b := BoxMesh.new()
+	b.size = size
+	var mi := MeshInstance3D.new()
+	mi.mesh = b
+	mi.material_override = material
+	mi.position = pos
+	return mi

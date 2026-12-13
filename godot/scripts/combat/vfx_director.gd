@@ -132,12 +132,16 @@ func shockwave(pos: Vector3, radius: float, color: Color, duration: float = 0.5)
 		return
 	root.global_position = pos + Vector3.UP * 0.12
 	for i in 3:
-		var r := MeshKit.torus(radius * (0.62 + 0.18 * i), radius * (0.72 + 0.18 * i), color, Vector3.ZERO, 0.55, true)
-		r.scale = Vector3(0.2, 0.5, 0.2)
+		# Thin, see-through bands that race outward and fade, so the wave reads
+		# as heat and dust rather than a solid hoop lying on the ground.
+		var band := color.lerp(Color(1.0, 0.92, 0.8), 0.35 * float(i))
+		var r := MeshKit.torus(radius * (0.66 + 0.16 * i), radius * (0.72 + 0.16 * i), band, Vector3.ZERO, 0.38 - 0.08 * i, true)
+		r.scale = Vector3(0.2, 0.12, 0.2)
+		r.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		root.add_child(r)
 		var tw := r.create_tween()
 		tw.set_parallel(true)
-		tw.tween_property(r, "scale", Vector3.ONE, duration + i * 0.06).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_QUART)
+		tw.tween_property(r, "scale", Vector3(1.0, 0.18, 1.0), duration + i * 0.06).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_QUART)
 		tw.tween_property(r, "transparency", 1.0, duration + i * 0.06)
 	var dust_count := 8
 	for i in dust_count:
@@ -246,8 +250,7 @@ func telegraph(pos: Vector3, shape: String, size: float, duration: float,
 	elif shape == "arc":
 		mi = MeshKit.torus(size * 0.4, size, color, Vector3.ZERO, 0.34)
 	else:
-		mi = MeshKit.cyl(size, 0.06, color, Vector3.ZERO, 20)
-		mi.scale = Vector3(0.9, 1, 0.9)
+		return _circle_telegraph(root, size, duration, color)
 	root.add_child(mi)
 	root.set_meta("warn", mi)
 	var tw := mi.create_tween()
@@ -256,6 +259,139 @@ func telegraph(pos: Vector3, shape: String, size: float, duration: float,
 	tw.tween_interval(maxf(duration * 0.45, 0.01))
 	tw.tween_callback(root.queue_free)
 	return root
+
+
+## Circle warning drawn like light on the ground, not a solid slab: a glowing
+## rim, a faint see-through fill and a second ring that closes in on the rim
+## as the strike lands.
+func _circle_telegraph(root: Node3D, size: float, duration: float, color: Color) -> Node3D:
+	var rim := MeshKit.torus(maxf(size - 0.28, 0.05), size, color, Vector3.ZERO, 0.9, true)
+	rim.scale = Vector3(1, 0.08, 1)
+	rim.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	root.add_child(rim)
+	var fill := MeshInstance3D.new()
+	var disc := CylinderMesh.new()
+	disc.top_radius = size
+	disc.bottom_radius = size
+	disc.height = 0.02
+	disc.radial_segments = 32
+	disc.rings = 1
+	fill.mesh = disc
+	var fm := MeshKit.mat(color, 0.0, 0.16, true)
+	fm.no_depth_test = false
+	fill.material_override = fm
+	fill.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	root.add_child(fill)
+	var inner := MeshKit.torus(maxf(size * 0.08 - 0.2, 0.02), size * 0.08, color, Vector3.ZERO, 0.75, true)
+	inner.scale = Vector3(1, 0.08, 1)
+	inner.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	root.add_child(inner)
+	root.set_meta("warn", rim)
+	var grow := inner.create_tween()
+	grow.tween_property(inner, "scale", Vector3(12.0, 0.08, 12.0), maxf(duration * 0.9, 0.01)) \
+			.set_ease(Tween.EASE_IN).set_trans(Tween.TRANS_QUAD)
+	var tw := root.create_tween()
+	tw.tween_interval(maxf(duration * 0.9, 0.01))
+	tw.tween_property(rim, "transparency", 1.0, duration * 0.1)
+	tw.parallel().tween_property(fill, "transparency", 1.0, duration * 0.1)
+	tw.parallel().tween_property(inner, "transparency", 1.0, duration * 0.1)
+	tw.tween_callback(root.queue_free)
+	return root
+
+
+func flash(pos: Vector3, color: Color, energy: float = 4.0, light_range: float = 10.0,
+		duration: float = 0.25) -> void:
+	var root := _make_root()
+	if root == null:
+		return
+	root.global_position = pos
+	var light := OmniLight3D.new()
+	light.light_color = color
+	light.light_energy = energy
+	light.omni_range = light_range
+	light.shadow_enabled = false
+	root.add_child(light)
+	var tw := light.create_tween()
+	tw.tween_property(light, "light_energy", 0.0, duration).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_EXPO)
+	tw.tween_callback(root.queue_free)
+
+
+const MAX_SMOLDERS := 10
+var _smolders: Array[GPUParticles3D] = []
+
+
+## Smoke column + embers, budgeted: the oldest smolder makes room.
+func smolder(pos: Vector3, radius: float = 1.0, life: float = 20.0) -> void:
+	_smolders = _smolders.filter(func(p: GPUParticles3D) -> bool: return is_instance_valid(p))
+	if _smolders.size() >= MAX_SMOLDERS:
+		var oldest: GPUParticles3D = _smolders.pop_front()
+		oldest.queue_free()
+	var smoke := GPUParticles3D.new()
+	smoke.amount = 26
+	smoke.lifetime = 4.5
+	smoke.visibility_aabb = AABB(Vector3(-8, -2, -8), Vector3(16, 22, 16))
+	smoke.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var pm := ParticleProcessMaterial.new()
+	pm.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_SPHERE
+	pm.emission_sphere_radius = radius
+	pm.direction = Vector3.UP
+	pm.spread = 14.0
+	pm.initial_velocity_min = 1.0
+	pm.initial_velocity_max = 2.2
+	pm.gravity = Vector3(0.5, 0.35, 0.2)
+	pm.damping_min = 0.2
+	pm.damping_max = 0.6
+	pm.scale_min = 1.2
+	pm.scale_max = 2.6
+	var curve := Curve.new()
+	curve.add_point(Vector2(0, 0.4))
+	curve.add_point(Vector2(1, 1.6))
+	var ct := CurveTexture.new()
+	ct.curve = curve
+	pm.scale_curve = ct
+	var grad := Gradient.new()
+	grad.set_color(0, Color(0.16, 0.14, 0.13, 0.55))
+	grad.set_color(1, Color(0.35, 0.33, 0.31, 0.0))
+	var gt := GradientTexture1D.new()
+	gt.gradient = grad
+	pm.color_ramp = gt
+	smoke.process_material = pm
+	var quad := QuadMesh.new()
+	quad.size = Vector2(1.0, 1.0)
+	var sm := StandardMaterial3D.new()
+	sm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	sm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	sm.vertex_color_use_as_albedo = true
+	sm.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
+	sm.albedo_texture = _soft_dot()
+	quad.material = sm
+	smoke.draw_pass_1 = quad
+	add_child(smoke)
+	smoke.global_position = pos
+	_smolders.append(smoke)
+	sparks(pos, Color(1.0, 0.5, 0.15), 10, 3.0, 0.06, 1.2, Vector3.UP, 1.5, 40.0, false)
+	var tw := smoke.create_tween()
+	tw.tween_interval(maxf(life - 4.5, 0.5))
+	tw.tween_callback(func() -> void: smoke.emitting = false)
+	tw.tween_interval(4.6)
+	tw.tween_callback(smoke.queue_free)
+
+
+var _dot_tex: ImageTexture
+
+
+func _soft_dot() -> ImageTexture:
+	if _dot_tex != null:
+		return _dot_tex
+	var n := 32
+	var img := Image.create_empty(n, n, false, Image.FORMAT_RGBA8)
+	for y in n:
+		for x in n:
+			var d := Vector2(x - n * 0.5 + 0.5, y - n * 0.5 + 0.5).length() / (n * 0.5)
+			var a := clampf(1.0 - d, 0.0, 1.0)
+			img.set_pixel(x, y, Color(1, 1, 1, a * a))
+	_dot_tex = ImageTexture.create_from_image(img)
+	return _dot_tex
 
 
 func _make_root() -> Node3D:

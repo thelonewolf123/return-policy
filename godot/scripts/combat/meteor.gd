@@ -53,10 +53,11 @@ func _physics_process(delta: float) -> void:
 func _impact() -> void:
 	_done = true
 	var at := global_position
-	SpellHit.area(get_tree(), at, RADIUS, damage, at, 4.0, 2, source)
+	SpellHit.area(get_tree(), at, RADIUS, damage, at, 4.0, 2, source, false)
 	var ground := get_tree().get_first_node_in_group("ground_damage")
 	if ground != null and ground.has_method("crater"):
-		ground.call("crater", at, 6.5, 1.6)
+		ground.call("crater", at, 6.5, 1.9)
+	Vfx.flash(at + Vector3.UP * 3.0, Color(1.0, 0.7, 0.45), 10.0, 40.0, 0.6)
 	Vfx.shockwave(self, at, RADIUS + 3.0, color, 0.9)
 	Vfx.pillar(self, at, color, 2.4, 22.0, 0.7)
 	Vfx.burst(self, at + Vector3.UP * 1.0, Color(1.0, 0.85, 0.6), 34, 14.0, 0.18, 0.9)

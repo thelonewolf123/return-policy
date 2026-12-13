@@ -41,6 +41,8 @@ const BINDINGS := {
 	"heal": [KEY_R, "jb:10"],
 	"journal": [KEY_TAB, "jb:4"],
 	"menu": [KEY_ESCAPE, "jb:6"],
+	# JOY_BUTTON_MISC1 (Xbox Share) and JOY_BUTTON_TOUCHPAD (PlayStation) are free.
+	"map": [KEY_M, "jb:15", "jb:20"],
 	"advance": [KEY_SPACE, KEY_ENTER, "mb:1", "jb:0"],
 	"dev_boss": [KEY_F2],
 	"dev_grant": [KEY_F3],
@@ -50,19 +52,19 @@ const LABELS := {
 	"keyboard": {
 		"move": "WASD", "look": "Mouse", "jump": "Space", "dash": "Shift",
 		"attack": "LMB", "heavy": "RMB (hold)", "guard": "Q", "lock_on": "L / MMB", "ascend": "E",
-		"interact": "F", "heal": "R", "journal": "Tab", "advance": "Space",
+		"interact": "F", "heal": "R", "journal": "Tab", "map": "M", "advance": "Space",
 		"miracle_1": "1", "miracle_2": "2", "miracle_3": "3", "miracle_4": "4",
 	},
 	"xbox": {
 		"move": "L-Stick", "look": "R-Stick", "jump": "A", "dash": "B",
 		"attack": "X", "heavy": "Y (hold)", "guard": "LB", "lock_on": "R3", "ascend": "L3",
-		"interact": "X", "heal": "RB", "journal": "View", "advance": "A",
+		"interact": "X", "heal": "RB", "journal": "View", "map": "Share", "advance": "A",
 		"miracle_1": "D-Up", "miracle_2": "D-Down", "miracle_3": "D-Left", "miracle_4": "D-Right",
 	},
 	"playstation": {
 		"move": "L-Stick", "look": "R-Stick", "jump": "✕", "dash": "○",
 		"attack": "□", "heavy": "△ (hold)", "guard": "L1", "lock_on": "R3", "ascend": "L3",
-		"interact": "□", "heal": "R1", "journal": "Create", "advance": "✕",
+		"interact": "□", "heal": "R1", "journal": "Create", "map": "Touchpad", "advance": "✕",
 		"miracle_1": "D-Up", "miracle_2": "D-Down", "miracle_3": "D-Left", "miracle_4": "D-Right",
 	},
 }

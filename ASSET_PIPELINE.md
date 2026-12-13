@@ -14,8 +14,25 @@ godot/asset-src/
   characters/kai.py          original hero generator
   blend/characters/kai.blend saved Blender source written by the generator
   characters/kai-preview.png Blender rest-pose preview
+  buildings/lean_to.py       original lean-to shelter generator
+  blend/buildings/lean_to.blend saved Blender source for the lean-to
+  textures/terrain_textures.py  procedural PBR terrain texture generator (numpy)
 godot/assets/models/<category>/<id>.glb
+godot/assets/textures/terrain/<set>_albedo_height.png, <set>_normal_rough.png
 ```
+
+## Terrain textures
+`asset-src/textures/terrain_textures.py` writes four seamless 512 px sets (`grass`, `dirt`, `rock`, `sand`) from fixed seeds. Run from `godot/` with any Python that has numpy (Blender's bundled interpreter works):
+
+```bash
+/opt/bpyenv/bin/python -I asset-src/textures/terrain_textures.py assets/textures/terrain
+godot --headless --path . --import
+```
+
+- `*_albedo_height.png`: RGB sRGB albedo, A = height (Terrain3D height blending).
+- `*_normal_rough.png`: RGB OpenGL (Y+) normal, A = roughness.
+- Import settings (committed `.import` files): lossless, mipmaps on, no 3D re-compression, so all sets share one format as Terrain3D requires.
+- `SaintsRest._setup_terrain_textures()` registers them as texture ids 0–3; `MeshKit.textured()` reuses them triplanar for foundations, ruins and quarry stone.
 
 ## Generator contract
 Run from `godot/`:
@@ -54,3 +71,9 @@ godot --path godot --resolution 1920x720 res://tools/shot_kai.tscn -- res://../p
 - Voxel Tools GDExtension 1.7 (MIT)
 
 Jolt Physics and Recast/Detour are not separate downloads: Godot 4.7.2 ships Jolt as its physics engine and builds navigation meshes with Recast. Voxel-authored geometry should be baked to regular GLBs for gameplay.
+
+## Lean-to
+```
+/opt/bpyenv/bin/python asset-src/buildings/lean_to.py -- assets/models/buildings/lean_to.glb
+```
+Run from `godot/`. About 6.7k triangles: stone sill, plank floor, posts and braces, a single shingled pitch, back wall, side boards and a firewood stack.
