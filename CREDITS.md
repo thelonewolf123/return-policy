@@ -15,7 +15,8 @@
 
 ## Original project assets
 - Kai (`godot/asset-src/characters/kai.py` → `godot/assets/models/characters/kai.glb`) is an original procedural Blender model authored for Return Policy.
-- Terrain color/height recipe, code, shaders (except explicitly credited third-party add-ons), dialogue and UI are original to this project.
+- Terrain PBR textures (`godot/asset-src/textures/terrain_textures.py` → `godot/assets/textures/terrain/`) are original procedural assets generated for Return Policy.
+- Terrain color/height recipe, world layout, code, shaders (except explicitly credited third-party add-ons), dialogue and UI are original to this project.
 
 ## Reference workflow
 - The Blender generator/validation workflow was adapted from the sibling `slime-chronicles` project’s asset pipeline patterns. No slime/citizen/building models or simulation content were copied into Kai.

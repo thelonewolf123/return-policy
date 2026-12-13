@@ -113,14 +113,39 @@ static func _color(value: Variant) -> Color:
 	return Color(s)
 
 
+## Unscaled AABB of a model file (cached; the model is instanced once).
+static var _aabb_cache := {}
+
+
+static func measure_path(path: String) -> AABB:
+	if _aabb_cache.has(path):
+		return _aabb_cache[path]
+	var inst := instantiate(path)
+	var box := AABB()
+	if inst != null:
+		box = measure(inst)
+		inst.free()
+	_aabb_cache[path] = box
+	return box
+
+
 ## Scatter one GLB as instanced MultiMeshes (one draw call per mesh part).
+## Returns the number of mesh parts; use scatter_nodes() to get the nodes.
 static func scatter(parent: Node, path: String, xforms: Array[Transform3D],
 		cast_shadow: bool = true) -> int:
+	return scatter_nodes(parent, path, xforms, cast_shadow).size()
+
+
+## Same as scatter(), returning the created MultiMeshInstance3D nodes (one per
+## mesh part, instance order == xforms order).
+static func scatter_nodes(parent: Node, path: String, xforms: Array[Transform3D],
+		cast_shadow: bool = true) -> Array:
+	var created: Array = []
 	if xforms.is_empty():
-		return 0
+		return created
 	var inst := instantiate(path)
 	if inst == null:
-		return 0
+		return created
 	parent.add_child(inst)
 	var parts: Array[Array] = []
 	for mi in meshes(inst):
@@ -139,8 +164,10 @@ static func scatter(parent: Node, path: String, xforms: Array[Transform3D],
 		mmi.multimesh = mm
 		mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if cast_shadow \
 			else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		mmi.name = "MM_%s_%d" % [path.get_file().get_basename(), created.size()]
 		parent.add_child(mmi)
-	return parts.size()
+		created.append(mmi)
+	return created
 
 
 static func add_box_collider(inst: Node3D, shrink: float = 0.85) -> void:

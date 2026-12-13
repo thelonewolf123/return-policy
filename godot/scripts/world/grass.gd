@@ -129,12 +129,12 @@ func setup(region: SaintsRest, blade_count: int = 30000) -> void:
 	_material.set_shader_parameter("grid_step", region.cell)
 	_material.set_shader_parameter("grid_size", float(region.samples))
 	_material.set_shader_parameter("height_map", region.height_texture())
-	_material.set_shader_parameter("base_color", Color("#315f26"))
-	_material.set_shader_parameter("tip_color", Color("#a8d46a"))
-	_material.set_shader_parameter("pal_a_low", Color("#427a30"))
-	_material.set_shader_parameter("pal_a_high", Color("#98c25c"))
-	_material.set_shader_parameter("pal_b_low", Color("#356b2a"))
-	_material.set_shader_parameter("pal_b_high", Color("#82b24e"))
+	_material.set_shader_parameter("base_color", Color("#27361a"))
+	_material.set_shader_parameter("tip_color", Color("#9a9a5c"))
+	_material.set_shader_parameter("pal_a_low", Color("#34481f"))
+	_material.set_shader_parameter("pal_a_high", Color("#6c7a3a"))
+	_material.set_shader_parameter("pal_b_low", Color("#2f4220"))
+	_material.set_shader_parameter("pal_b_high", Color("#7d8646"))
 	material_override = _material
 	cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	custom_aabb = AABB(Vector3(-2000.0, -200.0, -2000.0), Vector3(4000.0, 600.0, 4000.0))

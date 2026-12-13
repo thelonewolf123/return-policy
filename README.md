@@ -1,12 +1,14 @@
 # Return Policy
 
-An original third-person anime action RPG in Godot 4.7. A summoned hero, a bored goddess, and a Demon King who never went home.
+An original third-person action RPG in Godot 4.7, rendered in a grounded, physically based style. A summoned hero, a bored goddess, and a Demon King who never went home.
 
 ## Current build (vertical slice foundation)
 
 - Original rigged hero **Kai** with a full locomotion/combat clip set.
 - **Magic-fighter combat**: Kai starts overpowered with Arcane Bolts, a charged Ruin Blast, Phase Step, a reflecting Ward, Arcane Marks that rupture, all four attack Miracles (Thunderclap, Stonefall, Black Sun, Meteor) and a Fury-fuelled Ascension.
-- **Terrain3D** full 1024 m Saint's Rest map with a procedural mountain ridge, instanced trees and grass.
+- **Terrain3D** full 1024 m Saint's Rest map: procedural mountain ridge, four settlements (Bellwick, Ashby Cross, Ferrow's Landing, Gullmere), river with two bridges, pond and fishing lake, hedged farmland, forest zones, a quarry, watchtower ruins and the north road through the Thornwall pass (opens after the boss).
+- Realistic rendering: physical sky and sun, 4-split soft sun shadows, AgX tonemapping, SSAO/SSIL, volumetric fog, PBR terrain textures (generated grass/dirt/rock/sand albedo+normal sets with height blending) and depth-tinted water.
+- Buildings stand on levelled footprint pads with stone foundations; fences follow the slope; every building, fence and prop is tagged for destruction.
 - **Jolt** physics and **Recast/Detour** navigation through Godot's built-in integrations.
 - Stone-golem boss, enemy AI pathing, shrines, village, abbey and arena.
 - Pooled physics particle VFX, with Effekseer runtime support for authored effects.
@@ -68,7 +70,15 @@ godot --headless --path . --import
 bash godot/tools/run_tests.sh
 ```
 
-Checks compilation, Terrain3D heights, full-map Recast paths, Kai clips/sockets/triangle budget, Jolt grounding, crater deformation, VFX budget and native add-on availability. `test_combat` covers the magic kit: bolts, Marks and Rupture, Mana, Ruin Blast, each starting Miracle, reflected shots and Ascension.
+Checks compilation, Terrain3D heights, world layout (`test_world`: every destructible building/fence/prop grounded, unique deterministic prop ids, `map_features()` contract, `tree_groups`), full-map Recast paths, Kai clips/sockets/triangle budget, Jolt grounding, crater deformation, VFX budget and native add-on availability. `test_combat` covers the magic kit: bolts, Marks and Rupture, Mana, Ruin Blast, each starting Miracle, reflected shots and Ascension.
+
+## World contracts (`SaintsRest`)
+
+- `map_features() -> Dictionary`: `bounds` (Rect2, playable XZ), `roads` / `rivers` (Array of PackedVector2Array, world XZ), `water` (Array of `{center: Vector2, radius: float}`), `buildings` (Array of `{pos: Vector2, size: Vector2, yaw: float}`), `settlements` (Array of `{name, pos: Vector2}`), `pois` (Array of `{id, name, kind, pos: Vector3}`; ids `shrine_first_bell`, `shrine_foundation`, `pell`, `arena`, `abbey`, `north_road`, `quarry`, `watchtower`, `spawn`).
+- Destructibles: every building/fence/prop root is in group `destructible_prop` with metas `prop_id` (stable, deterministic), `prop_hp`, `prop_kind` (`building` | `fence` | `prop`) and `footprint` (Vector2, local X/Z size; the root's local XZ plane is the base). Colliders are descendant StaticBody3D nodes.
+- `tree_groups`: one entry per tree scatter call, `{path, mmis (MultiMeshInstance3D per mesh part), xforms (Array[Transform3D], instance order), bodies (per-instance CollisionShape3D, same order)}`.
+- `height_at()`, `refresh_terrain_visuals()`, `terrain`, `TERRAIN_SPACING` are unchanged for the crater system.
+- Screenshots of several views in one boot: `godot --path godot res://tools/shot_world.tscn -- res://../playtest/w "cx,cy,cz:tx,ty,tz:name" ... -- --play`.
 
 ## Combat at a glance
 
@@ -91,7 +101,7 @@ godot --headless --path godot --export-release macOS ../build/macos/ReturnPolicy
 ## Documentation
 
 - `GAME_DESIGN_DOCUMENT.md` — design and vertical-slice scope
-- `ART_DIRECTION.md` — anime cel-shaded visual target
+- `ART_DIRECTION.md` — grounded, physically based visual target
 - `ASSET_PIPELINE.md` — reproducible Blender-to-GLB workflow
 - `AGENTS.md` — engineering conventions
 - `CREDITS.md` — engine, add-on and third-party asset credits

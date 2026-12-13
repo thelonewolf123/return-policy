@@ -14,8 +14,23 @@ godot/asset-src/
   characters/kai.py          original hero generator
   blend/characters/kai.blend saved Blender source written by the generator
   characters/kai-preview.png Blender rest-pose preview
+  textures/terrain_textures.py  procedural PBR terrain texture generator (numpy)
 godot/assets/models/<category>/<id>.glb
+godot/assets/textures/terrain/<set>_albedo_height.png, <set>_normal_rough.png
 ```
+
+## Terrain textures
+`asset-src/textures/terrain_textures.py` writes four seamless 512 px sets (`grass`, `dirt`, `rock`, `sand`) from fixed seeds. Run from `godot/` with any Python that has numpy (Blender's bundled interpreter works):
+
+```bash
+/opt/bpyenv/bin/python -I asset-src/textures/terrain_textures.py assets/textures/terrain
+godot --headless --path . --import
+```
+
+- `*_albedo_height.png`: RGB sRGB albedo, A = height (Terrain3D height blending).
+- `*_normal_rough.png`: RGB OpenGL (Y+) normal, A = roughness.
+- Import settings (committed `.import` files): lossless, mipmaps on, no 3D re-compression, so all sets share one format as Terrain3D requires.
+- `SaintsRest._setup_terrain_textures()` registers them as texture ids 0–3; `MeshKit.textured()` reuses them triplanar for foundations, ruins and quarry stone.
 
 ## Generator contract
 Run from `godot/`:
